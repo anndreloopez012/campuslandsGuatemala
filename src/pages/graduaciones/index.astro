@@ -1,0 +1,400 @@
+---
+export const prerender = false;
+
+import LayoutNavbar from "~/layouts/LayoutNavbar.astro";
+import CampusIcon from "~/components/ai-academy/CampusIcon.astro";
+import {
+  fetchPublicGraduations,
+  graduationPhotoPublicUrl,
+  type CampusGraduation,
+} from "~/lib/academy-campus";
+import "~/styles/index.css";
+
+const graduations: CampusGraduation[] = await fetchPublicGraduations("all");
+const formatDate = (value?: string) => {
+  if (!value) return "Cohorte 2026";
+  try {
+    return new Intl.DateTimeFormat("es-GT", {
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+      timeZone: "UTC",
+    }).format(new Date(`${value.slice(0, 10)}T12:00:00Z`));
+  } catch {
+    return value;
+  }
+};
+---
+
+<LayoutNavbar
+  dataFooter={{
+    title: "¿Eres estudiante de una promoción graduada?",
+    content: "Ingresa a tu campus para subir tu fotografía y tu mensaje a la pizarra tecnológica de tu bloque.",
+    buttonType: "insripcion",
+    buttonLink: "/codeup/acceso/",
+  }}
+  title="Pizarras Tecnológicas de Graduación | Campuslands Guatemala"
+  description="Explora las pizarras tecnológicas interactivas donde se dibujan en vivo las fotografías y mensajes de cada promoción graduada en Campuslands Guatemala."
+>
+  <section class="grad-hub">
+    <div class="grad-hub__bg" aria-hidden="true"></div>
+    <div class="grad-hub__shell">
+      <header class="grad-hub__hero">
+        <div class="grad-hub__hero-copy">
+          <p class="grad-hub__kicker"><i></i>CAMPUSLANDS · MURO DE GRADUACIONES EN VIVO</p>
+          <h1>Pizarras Tecnológicas de <span>Graduación</span></h1>
+          <p>
+            Cada promoción de <strong>CodeUp</strong> y <strong>AI Academy</strong> deja su huella en una pizarra
+            tecnológica interactiva: fotografías estilo Polaroid, marcos dibujados en tiza luminosa y mensajes
+            manuscritos por cada graduando.
+          </p>
+        </div>
+        <div class="grad-hub__access">
+          <a class="grad-hub__btn grad-hub__btn--primary" href="/codeup/acceso/">
+            <CampusIcon name="pizarra" size={18} />
+            Soy estudiante CodeUp · Subir mi foto
+          </a>
+          <a class="grad-hub__btn grad-hub__btn--ghost" href="/ai-academy/acceso/">
+            Soy estudiante AI Academy ↗
+          </a>
+        </div>
+      </header>
+
+      {graduations.length === 0 ? (
+        <div class="grad-hub__empty">
+          <span><CampusIcon name="pizarra" size={34} /></span>
+          <h2>Estamos preparando la próxima Pizarra de Graduación</h2>
+          <p>Muy pronto verás aquí los recuerdos dibujados en vivo de nuestras promociones de campers.</p>
+        </div>
+      ) : (
+        <div class="grad-hub__grid">
+          {graduations.map((grad) => (
+            <a
+              class="grad-board-card"
+              href={`/graduaciones/${grad.slug}/`}
+              style={`--board-accent: ${grad.accent || "#2CAAFF"};`}
+            >
+              <div class="grad-board-card__frame">
+                <div class="grad-board-card__slate">
+                  <div class="grad-board-card__top">
+                    <span class="grad-board-card__code">{grad.code}</span>
+                    <span class="grad-board-card__prog">
+                      {grad.program === "codeup" ? "CODEUP · SÉ UN CAMPER" : "AI ACADEMY"}
+                    </span>
+                  </div>
+                  <h2 class="grad-board-card__script">{grad.boardTitle || grad.title}</h2>
+                  <p class="grad-board-card__sub">{grad.boardSubtitle || grad.cohortLabel}</p>
+
+                  {grad.previewPhotos && grad.previewPhotos.length > 0 && (
+                    <div class="grad-board-card__polaroids">
+                      {grad.previewPhotos.slice(0, 5).map((photo, idx) => (
+                        <span
+                          class="grad-board-card__mini"
+                          style={`--r: ${[-6, 4, -3, 5, -4][idx % 5]}deg;`}
+                        >
+                          <img src={graduationPhotoPublicUrl(photo)} alt="" loading="lazy" />
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  <footer class="grad-board-card__foot">
+                    <div class="grad-board-card__meta">
+                      <strong>{grad.counts?.submitted ?? 0} recuerdos dibujados</strong>
+                      <small>{grad.cohortLabel || formatDate(grad.ceremonyDate)}</small>
+                    </div>
+                    <span class="grad-board-card__cta">
+                      Abrir pizarra animada <b aria-hidden="true">→</b>
+                    </span>
+                  </footer>
+                </div>
+              </div>
+            </a>
+          ))}
+        </div>
+      )}
+    </div>
+  </section>
+</LayoutNavbar>
+
+<style>
+  @import url("https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Kalam:wght@400;700&display=swap");
+
+  .grad-hub {
+    position: relative;
+    min-height: 85vh;
+    padding: clamp(6.5rem, 10vw, 8.5rem) 1.25rem 5rem;
+    color: #f4f9ff;
+    background: #030714;
+    overflow: hidden;
+    isolation: isolate;
+  }
+
+  .grad-hub__bg {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background:
+      radial-gradient(circle at 18% 12%, rgb(44 170 255 / 22%), transparent 45%),
+      radial-gradient(circle at 82% 24%, rgb(0 217 164 / 16%), transparent 45%),
+      radial-gradient(circle at 50% 85%, rgb(122 60 255 / 14%), transparent 55%),
+      linear-gradient(180deg, #04091a 0%, #061028 55%, #030714 100%);
+  }
+
+  .grad-hub__shell {
+    max-width: 78rem;
+    margin: 0 auto;
+  }
+
+  .grad-hub__hero {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 2rem;
+    margin-bottom: 3rem;
+  }
+
+  .grad-hub__kicker {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.55rem;
+    margin: 0;
+    padding: 0.42rem 0.9rem;
+    border: 1px solid rgb(44 170 255 / 35%);
+    border-radius: 999px;
+    color: #84d8ff;
+    background: rgb(8 24 62 / 75%);
+    font: 800 0.72rem/1 Menlo, Monaco, Consolas, monospace;
+    letter-spacing: 0.14em;
+  }
+
+  .grad-hub__kicker i {
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 50%;
+    background: #00d9a4;
+    box-shadow: 0 0 0.7rem #00d9a4;
+  }
+
+  .grad-hub__hero h1 {
+    margin: 0.9rem 0 0.8rem;
+    font-size: clamp(2.4rem, 5.5vw, 4.3rem);
+    font-weight: 800;
+    line-height: 1.02;
+    letter-spacing: -0.045em;
+  }
+
+  .grad-hub__hero h1 span {
+    font-family: "Caveat", "Kalam", cursive;
+    font-size: 1.16em;
+    color: transparent;
+    background: linear-gradient(105deg, #ffd885 0%, #57bbff 50%, #7fffdc 100%);
+    background-clip: text;
+  }
+
+  .grad-hub__hero-copy p:not(.grad-hub__kicker) {
+    max-width: 44rem;
+    margin: 0;
+    color: rgb(219 238 255 / 80%);
+    font-size: 1.06rem;
+    line-height: 1.65;
+  }
+
+  .grad-hub__access {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+  }
+
+  .grad-hub__btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    min-height: 3rem;
+    padding: 0 1.25rem;
+    border-radius: 0.95rem;
+    font-weight: 750;
+    font-size: 0.92rem;
+    text-decoration: none;
+    transition: transform 0.22s, box-shadow 0.22s;
+  }
+
+  .grad-hub__btn:hover {
+    transform: translateY(-2px);
+  }
+
+  .grad-hub__btn--primary {
+    color: #03131d;
+    background: linear-gradient(110deg, #2caaff, #00d9a4);
+    box-shadow: 0 1rem 2.4rem rgb(0 217 164 / 24%);
+  }
+
+  .grad-hub__btn--ghost {
+    border: 1px solid rgb(255 255 255 / 18%);
+    color: #e4f4ff;
+    background: rgb(10 24 60 / 70%);
+  }
+
+  .grad-hub__grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 34rem), 1fr));
+    gap: 1.8rem;
+  }
+
+  .grad-board-card {
+    display: block;
+    color: inherit;
+    text-decoration: none;
+    transition: transform 0.3s cubic-bezier(0.2, 0.9, 0.2, 1);
+  }
+
+  .grad-board-card:hover {
+    transform: translateY(-6px);
+  }
+
+  .grad-board-card__frame {
+    padding: 0.85rem;
+    border-radius: 1.6rem;
+    background: linear-gradient(145deg, #b88b3a 0%, #684917 30%, #d4a853 55%, #4b330d 85%, #9e7329 100%);
+    box-shadow:
+      0 2rem 4.5rem rgb(0 0 0 / 65%),
+      inset 0 2px 3px rgb(255 243 207 / 45%);
+  }
+
+  .grad-board-card__slate {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    padding: clamp(1.5rem, 3.5vw, 2.2rem);
+    border: 2px solid rgb(255 218 148 / 28%);
+    border-radius: 1.1rem;
+    background:
+      radial-gradient(circle at 20% 20%, color-mix(in srgb, var(--board-accent) 20%, transparent), transparent 55%),
+      radial-gradient(circle at 80% 75%, rgb(255 255 255 / 5%), transparent 50%),
+      linear-gradient(165deg, #070e1d 0%, #0b162c 52%, #060b18 100%);
+    box-shadow: inset 0 0 3.2rem rgb(0 0 0 / 75%);
+  }
+
+  .grad-board-card__top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+  }
+
+  .grad-board-card__code {
+    padding: 0.3rem 0.75rem;
+    border-radius: 999px;
+    color: #04101f;
+    background: var(--board-accent);
+    font: 800 0.7rem/1 Menlo, Monaco, Consolas, monospace;
+    letter-spacing: 0.08em;
+  }
+
+  .grad-board-card__prog {
+    color: rgb(255 224 163 / 85%);
+    font: 700 0.68rem/1 Menlo, Monaco, Consolas, monospace;
+    letter-spacing: 0.12em;
+  }
+
+  .grad-board-card__script {
+    margin: 0.2rem 0 0;
+    font-family: "Caveat", cursive;
+    font-size: clamp(2.2rem, 4.2vw, 3.1rem);
+    line-height: 1.05;
+    color: #fff;
+    text-shadow: 0 0 1.2rem rgb(255 255 255 / 22%);
+  }
+
+  .grad-board-card__sub {
+    margin: 0;
+    color: rgb(214 234 255 / 78%);
+    font-family: "Kalam", cursive;
+    font-size: 0.98rem;
+    line-height: 1.5;
+  }
+
+  .grad-board-card__polaroids {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.8rem 0 0.4rem;
+    overflow-x: auto;
+  }
+
+  .grad-board-card__mini {
+    flex: none;
+    width: 4.6rem;
+    padding: 0.3rem 0.3rem 0.65rem;
+    border: 1.5px solid rgb(255 255 255 / 88%);
+    border-radius: 0.35rem;
+    background: #0d1b38;
+    box-shadow: 0 0.7rem 1.4rem rgb(0 0 0 / 55%);
+    transform: rotate(var(--r, -3deg));
+    transition: transform 0.25s;
+  }
+
+  .grad-board-card:hover .grad-board-card__mini {
+    transform: rotate(0deg) translateY(-3px);
+  }
+
+  .grad-board-card__mini img {
+    width: 100%;
+    aspect-ratio: 1;
+    object-fit: cover;
+    border-radius: 0.2rem;
+  }
+
+  .grad-board-card__foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-top: 0.4rem;
+    padding-top: 1rem;
+    border-top: 1px dashed rgb(255 255 255 / 16%);
+  }
+
+  .grad-board-card__meta {
+    display: grid;
+    gap: 0.2rem;
+  }
+
+  .grad-board-card__meta strong {
+    color: #7fffdc;
+    font-size: 0.95rem;
+  }
+
+  .grad-board-card__meta small {
+    color: rgb(214 234 255 / 60%);
+    font-size: 0.78rem;
+  }
+
+  .grad-board-card__cta {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.55rem 1rem;
+    border: 1px solid color-mix(in srgb, var(--board-accent) 60%, transparent);
+    border-radius: 999px;
+    color: #fff;
+    background: color-mix(in srgb, var(--board-accent) 22%, rgb(7 16 38));
+    font-size: 0.85rem;
+    font-weight: 750;
+  }
+
+  .grad-hub__empty {
+    display: grid;
+    justify-items: center;
+    gap: 0.9rem;
+    padding: 4rem 1.5rem;
+    border: 1px dashed rgb(255 255 255 / 18%);
+    border-radius: 1.6rem;
+    background: rgb(7 16 38 / 65%);
+    text-align: center;
+  }
+</style>

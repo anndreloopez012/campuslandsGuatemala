@@ -203,6 +203,46 @@ export const isGeneratedDiploma = (diploma: { file: { name: string } | null }) =
 export type AcademyDetail = { workshop: AcademyWorkshop; diplomaDesign?: Partial<DiplomaDesign>; diplomaSeal?: DiplomaSealConfig; diplomaSignature?: DiplomaSignatureState; blocks: AcademyBlock[]; enrollments: AcademyEnrollment[]; diplomas: AcademyDiploma[]; tools: AcademyTool[]; videos: AcademyVideo[] };
 export type AcademyOverview = { workshops: AcademyWorkshop[]; students: number; admins: number };
 
+export type GraduationFrameStyle = "polaroid" | "doble-trazo" | "sello-puntos" | "esquinas-tech";
+export type GraduationDoodle = "cohete" | "codigo" | "terminal" | "planeta" | "trofeo" | "rayo" | "cafe" | "corazon" | "estrella" | "brujula";
+
+export type AcademyGraduation = {
+  id: number;
+  title: string;
+  slug: string;
+  code: string;
+  program: AcademyProgram;
+  cohortLabel: string;
+  boardTitle: string;
+  boardSubtitle: string;
+  ceremonyDate: string;
+  accent: string;
+  isPublic: boolean;
+  submissionsOpen: boolean;
+  workshop: { id: number; key: string; code: string; title: string } | null;
+  block: AcademyBlockRef;
+  counts?: { students: number; submitted: number; pending: number };
+  previewPhotos?: string[];
+};
+
+export type AcademyGraduationEntry = {
+  id: number;
+  graduationId: number | null;
+  student: { id: number; email: string; fullName: string } | null;
+  hasPhoto: boolean;
+  photoId: number | null;
+  photoUrl: string;
+  message: string;
+  tagline: string;
+  roleTitle: string;
+  frameStyle: GraduationFrameStyle;
+  doodle: GraduationDoodle;
+  tilt: number;
+  order: number;
+  submittedAt: string;
+  isComplete: boolean;
+};
+
 export class BlogAdminApi {
   cmsUrl: string;
   token: string;
@@ -552,7 +592,7 @@ export class BlogAdminApi {
   }
 
   // Subida al almacén privado con progreso real (los videos pueden pesar cientos de MB).
-  uploadAcademyFile(file: File, kind: "diploma" | "video", onProgress?: (value: number) => void) {
+  uploadAcademyFile(file: File, kind: "diploma" | "video" | "graduation", onProgress?: (value: number) => void) {
     return new Promise<AcademyFile>((resolve, reject) => {
       const request = new XMLHttpRequest();
       request.open("POST", `${this.cmsUrl}/api/editor/academy/files?kind=${kind}`);
@@ -573,6 +613,46 @@ export class BlogAdminApi {
       form.append("file", file);
       request.send(form);
     });
+  }
+
+  // ---------------------------------------------------------------- graduaciones y pizarra tecnológica
+  graduations(program: AcademyProgram | "all" = "all") {
+    return this.request<{ graduations: AcademyGraduation[] }>(`/editor/academy/graduations?program=${encodeURIComponent(program)}`);
+  }
+
+  graduationDetail(idOrSlug: number | string) {
+    return this.request<{ graduation: AcademyGraduation; entries: AcademyGraduationEntry[] }>(
+      `/editor/academy/graduations/${encodeURIComponent(String(idOrSlug))}`,
+    );
+  }
+
+  saveGraduation(data: Record<string, unknown>, id?: number) {
+    return this.request<AcademyGraduation>(
+      id ? `/editor/academy/graduations/${id}` : "/editor/academy/graduations",
+      { method: id ? "PUT" : "POST", body: JSON.stringify({ data }) },
+    );
+  }
+
+  removeGraduation(id: number) {
+    return this.request<void>(`/editor/academy/graduations/${id}`, { method: "DELETE" });
+  }
+
+  assignGraduationStudents(id: number, data: { students?: number[]; workshop?: string; block?: number }) {
+    return this.request<{ added: number; graduation: AcademyGraduation; entries: AcademyGraduationEntry[] }>(
+      `/editor/academy/graduations/${id}/students`,
+      { method: "POST", body: JSON.stringify({ data }) },
+    );
+  }
+
+  updateGraduationEntry(graduationId: number, entryId: number, data: Record<string, unknown>) {
+    return this.request<AcademyGraduationEntry>(
+      `/editor/academy/graduations/${graduationId}/entries/${entryId}`,
+      { method: "PUT", body: JSON.stringify({ data }) },
+    );
+  }
+
+  removeGraduationEntry(graduationId: number, entryId: number) {
+    return this.request<void>(`/editor/academy/graduations/${graduationId}/entries/${entryId}`, { method: "DELETE" });
   }
 
   fileUrl(file: Pick<AcademyFile, "url">) {
