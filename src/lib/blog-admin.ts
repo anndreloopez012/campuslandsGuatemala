@@ -170,6 +170,23 @@ export type AcademyWorkshop = {
   blocks?: AcademyBlock[];
 };
 
+export type AcademyPersonGraduation = {
+  entryId: number;
+  graduationId: number;
+  code: string;
+  title: string;
+  slug: string;
+  accent: string;
+  photoId: number | null;
+  photoUrl: string;
+  message: string;
+  tagline: string;
+  roleTitle: string;
+  frameStyle: GraduationFrameStyle;
+  doodle: GraduationDoodle;
+  isComplete: boolean;
+};
+
 export type AcademyPerson = {
   id: number;
   email: string;
@@ -181,6 +198,7 @@ export type AcademyPerson = {
   mustChangePassword: boolean;
   createdAt: string;
   workshops?: { key: string; code: string; title: string; program?: AcademyProgram; accent: string; enrollmentId: number; status: string; block: AcademyBlockRef }[];
+  graduations?: AcademyPersonGraduation[];
 };
 
 // Bloque: cada vez que se imparte el taller. El avance (%) sale de la sesión actual que define el administrador.
