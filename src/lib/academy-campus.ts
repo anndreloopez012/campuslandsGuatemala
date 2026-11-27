@@ -30,6 +30,49 @@ export type CampusBlock = {
   status: "por-iniciar" | "en-curso" | "finalizado";
 };
 export type CampusProgram = "ai-academy" | "codeup";
+export type GraduationFrameStyle = "polaroid" | "doble-trazo" | "sello-puntos" | "esquinas-tech";
+export type GraduationDoodle = "cohete" | "codigo" | "terminal" | "planeta" | "trofeo" | "rayo" | "cafe" | "corazon" | "estrella" | "brujula";
+
+export type CampusGraduation = {
+  id: number;
+  title: string;
+  slug: string;
+  code: string;
+  program: CampusProgram;
+  cohortLabel: string;
+  boardTitle: string;
+  boardSubtitle: string;
+  ceremonyDate: string;
+  accent: string;
+  isPublic: boolean;
+  submissionsOpen: boolean;
+  counts?: { students: number; submitted: number; pending: number };
+  previewPhotos?: string[];
+};
+
+export type CampusGraduationEntry = {
+  id: number;
+  graduationId: number | null;
+  student: { id: number; email: string; fullName: string } | null;
+  hasPhoto: boolean;
+  photoId: number | null;
+  photoUrl: string;
+  message: string;
+  tagline: string;
+  roleTitle: string;
+  frameStyle: GraduationFrameStyle;
+  doodle: GraduationDoodle;
+  tilt: number;
+  order: number;
+  submittedAt: string;
+  isComplete: boolean;
+};
+
+export type CampusStudentGraduation = {
+  graduation: CampusGraduation;
+  myEntry: CampusGraduationEntry;
+};
+
 export type CampusWorkshop = {
   key: string; slug: string; code: string; title: string; accent: string; description: string; hours: number; isPublic: boolean;
   program?: CampusProgram;
@@ -37,7 +80,14 @@ export type CampusWorkshop = {
   block: CampusBlock | null;
   diplomas: CampusDiploma[]; tools: CampusTool[]; videos: CampusVideo[];
 };
-export type CampusData = { student: { id: number; email: string; fullName: string; mustChangePassword: boolean }; workshops: CampusWorkshop[] };
+export type CampusData = {
+  student: { id: number; email: string; fullName: string; mustChangePassword: boolean };
+  workshops: CampusWorkshop[];
+  graduations?: CampusStudentGraduation[];
+};
+
+export const graduationPhotoPublicUrl = (photoUrl?: string | null) =>
+  !photoUrl ? "" : photoUrl.startsWith("http") ? photoUrl : `${CMS_URL}${photoUrl}`;
 
 // Los archivos del campus solo se abren con la sesión del estudiante dueño (ver campus/archivo/[id].ts).
 // La firma del diploma se sirve desde el CMS; la réplica necesita la URL completa.
@@ -115,6 +165,54 @@ export async function verifyDiploma(credentialId: string) {
   try {
     const result = await cms(`/academy/diplomas/${encodeURIComponent(credentialId)}`);
     return result.ok ? result.payload.data : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function submitStudentGraduation(cookies: AstroCookies, graduationId: number, formData: FormData) {
+  const token = cookies.get(CAMPUS_COOKIE)?.value;
+  if (!token) return { ok: false, status: 401, error: "Tu sesión terminó. Vuelve a iniciar sesión." };
+  try {
+    const response = await fetch(`${CMS_URL}/api/academy/me/graduations/${encodeURIComponent(String(graduationId))}`, {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: formData,
+      signal: AbortSignal.timeout(25000),
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      return {
+        ok: false,
+        status: response.status,
+        error: String(payload?.error?.message || "No se pudo guardar tu recuerdo de graduación."),
+      };
+    }
+    return { ok: true, status: response.status, data: payload.data as CampusStudentGraduation };
+  } catch {
+    return { ok: false, status: 502, error: "No pudimos conectar con el servidor del campus." };
+  }
+}
+
+export async function fetchPublicGraduations(program?: CampusProgram | "all"): Promise<CampusGraduation[]> {
+  try {
+    const query = program && program !== "all" ? `?program=${encodeURIComponent(program)}` : "";
+    const result = await cms(`/academy/graduations${query}`);
+    return result.ok && Array.isArray(result.payload?.data?.graduations) ? result.payload.data.graduations : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchPublicGraduationBoard(
+  slug: string,
+): Promise<{ graduation: CampusGraduation; entries: CampusGraduationEntry[] } | null> {
+  try {
+    const result = await cms(`/academy/graduations/${encodeURIComponent(slug)}`);
+    return result.ok && result.payload?.data?.graduation ? result.payload.data : null;
   } catch {
     return null;
   }
