@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue"
 import BlockEditor from "./BlockEditor.vue";
 import GalleryAdmin from "./GalleryAdmin.vue";
 import AcademyCampus from "./academy/AcademyCampus.vue";
+import AcademyGraduations from "./academy/AcademyGraduations.vue";
 import AcademyIcon from "./academy/AcademyIcon.vue";
 import AcademyUsersPage from "./academy/AcademyUsersPage.vue";
 import { renderBlogBlocks } from "../../lib/blog";
@@ -21,7 +22,7 @@ import {
   type EditorUser,
 } from "../../lib/blog-admin";
 
-type WorkspaceTab = "posts" | "galleries" | "categories" | "academy" | "codeup" | "users" | "settings";
+type WorkspaceTab = "posts" | "galleries" | "categories" | "academy" | "codeup" | "graduations" | "users" | "settings";
 type AppState = "checking" | "login" | "workspace";
 type ArticleSearchScope = "all" | "title" | "author" | "category" | "tags";
 type ArticleSortOrder = "recent" | "oldest" | "title-asc" | "title-desc";
@@ -812,10 +813,12 @@ onBeforeUnmount(() => {
           <button :class="{ active: activeTab === 'categories' }" @click="selectTab('categories')"><b>03</b><span>Categorías</span><i>{{ dashboard.categories.length }}</i></button>
           <button :class="{ active: activeTab === 'academy' }" @click="selectTab('academy')"><b>04</b><span>AI Academy</span><i><AcademyIcon name="destello" :size="12" fill /></i></button>
           <button :class="{ active: activeTab === 'codeup' }" @click="selectTab('codeup')"><b>05</b><span>CodeUp</span><i><AcademyIcon name="diploma" :size="12" /></i></button>
-          <button :class="{ active: activeTab === 'users' }" @click="selectTab('users')"><b>06</b><span>Usuarios</span><i><AcademyIcon name="estudiantes" :size="12" /></i></button>
-          <button :class="{ active: activeTab === 'settings' }" @click="selectTab('settings')"><b>07</b><span>Identidad y SEO</span><i>↗</i></button>
+          <button :class="{ active: activeTab === 'graduations' }" @click="selectTab('graduations')"><b>06</b><span>Graduaciones</span><i><AcademyIcon name="pizarra" :size="12" /></i></button>
+          <button :class="{ active: activeTab === 'users' }" @click="selectTab('users')"><b>07</b><span>Usuarios</span><i><AcademyIcon name="estudiantes" :size="12" /></i></button>
+          <button :class="{ active: activeTab === 'settings' }" @click="selectTab('settings')"><b>08</b><span>Identidad y SEO</span><i>↗</i></button>
         </nav>
         <div class="workspace-sidebar__bottom">
+          <a href="/graduaciones/" target="_blank" rel="noopener">Ver Pizarra de Graduaciones ↗</a>
           <a href="/joinUs/" target="_blank" rel="noopener">Ver Sé un Camper / CodeUp ↗</a>
           <a href="/ai-academy/" target="_blank" rel="noopener">Ver AI Academy ↗</a>
           <a href="/blog/" target="_blank" rel="noopener">Ver blog público ↗</a>
@@ -832,6 +835,7 @@ onBeforeUnmount(() => {
           <option value="categories">Categorías</option>
           <option value="academy">AI Academy</option>
           <option value="codeup">CodeUp</option>
+          <option value="graduations">Graduaciones</option>
           <option value="users">Usuarios</option>
           <option value="settings">Identidad y SEO</option>
         </select>
@@ -1109,6 +1113,15 @@ onBeforeUnmount(() => {
           :api="api"
           :cms-url="cmsUrl"
           program="codeup"
+          @notice="(message, type) => showNotice(message, type)"
+          @users="selectTab('users')"
+        />
+
+        <AcademyGraduations
+          v-else-if="activeTab === 'graduations'"
+          key="academy-graduations"
+          :api="api"
+          :cms-url="cmsUrl"
           @notice="(message, type) => showNotice(message, type)"
           @users="selectTab('users')"
         />
