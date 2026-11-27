@@ -1,9 +1,9 @@
 ---
 export const prerender = false;
 
-import LayoutNavbar from "~/layouts/LayoutNavbar.astro";
-import CampusIcon from "~/components/ai-academy/CampusIcon.astro";
+import SeoHead from "~/components/SeoHead.astro";
 import {
+  campusData,
   fetchPublicGraduationBoard,
   graduationPhotoPublicUrl,
   type GraduationDoodle,
@@ -17,6 +17,18 @@ if (!board) return Astro.redirect("/graduaciones/", 302);
 const { graduation, entries } = board;
 const readyEntries = entries.filter((item) => item.isComplete);
 const highlightCamper = Number(Astro.url.searchParams.get("camper")) || 0;
+const openDrawerOnLoad = Astro.url.searchParams.has("mi-graduacion");
+
+// Sesión del usuario camper (si ya inició sesión en su campus)
+const studentSession = await campusData(Astro.cookies, graduation.program).catch(() => null);
+const loggedCamper = studentSession?.student ?? null;
+const myGraduationRecord =
+  studentSession?.graduations?.find((g) => g.graduation.id === graduation.id || g.graduation.slug === graduation.slug) ??
+  null;
+const myEntry = myGraduationRecord?.myEntry ?? null;
+const submitEndpoint = graduation.program === "codeup" ? "/codeup/campus/graduacion/" : "/ai-academy/campus/graduacion/";
+const loginEndpoint = graduation.program === "codeup" ? "/codeup/acceso/" : "/ai-academy/acceso/";
+const campusUrl = graduation.program === "codeup" ? "/codeup/campus/#graduacion" : "/ai-academy/campus/#graduacion";
 
 const formatDate = (value?: string) => {
   if (!value) return "Noviembre 2026";
@@ -32,15 +44,29 @@ const formatDate = (value?: string) => {
   }
 };
 
+// Desplazamientos y giros deterministas para el collage asimétrico 5x2 (cero apariencia de grid rígido)
+const COLLAGE_SLOTS = [
+  { ox: "-5px", oy: "7px", tilt: -3.1, arrowSide: "left" },
+  { ox: "4px", oy: "-8px", tilt: 2.2, arrowSide: "right" },
+  { ox: "-2px", oy: "9px", tilt: -1.7, arrowSide: "left" },
+  { ox: "6px", oy: "-6px", tilt: 2.9, arrowSide: "right" },
+  { ox: "-6px", oy: "5px", tilt: -2.4, arrowSide: "left" },
+  { ox: "5px", oy: "-5px", tilt: 2.3, arrowSide: "right" },
+  { ox: "-4px", oy: "8px", tilt: -2.8, arrowSide: "left" },
+  { ox: "3px", oy: "-9px", tilt: 1.8, arrowSide: "right" },
+  { ox: "-5px", oy: "6px", tilt: -2.5, arrowSide: "left" },
+  { ox: "4px", oy: "-4px", tilt: 2.6, arrowSide: "right" },
+];
+
 const DOODLE_PATHS: Record<GraduationDoodle, string> = {
   cohete:
-    '<path pathLength="1" class="chalk-stroke" d="M26 6c10 2 16 10 18 20-8 8-18 14-28 16-2-10 2-28 10-36Z"/><path pathLength="1" class="chalk-stroke" d="M16 32 8 40l4 8 8-6"/><circle pathLength="1" class="chalk-stroke" cx="27" cy="21" r="4"/><path pathLength="1" class="chalk-stroke" d="M10 46c-4 2-6 6-6 10 4 0 8-2 10-6"/>',
+    '<path pathLength="1" class="chalk-stroke" d="M26 6c10 2 16 10 18 20-8 8-18 14-28 16-2-10 2-28 10-36Z"/><path pathLength="1" class="chalk-stroke" d="M16 32 8 40l4 8 8-6"/><circle pathLength="1" class="chalk-stroke" cx="27" cy="21" r="3.6"/>',
   codigo:
     '<path pathLength="1" class="chalk-stroke" d="M18 14 6 28l12 14"/><path pathLength="1" class="chalk-stroke" d="m38 14 12 14-12 14"/><path pathLength="1" class="chalk-stroke" d="M31 10 23 46"/>',
   terminal:
     '<rect pathLength="1" class="chalk-stroke" x="6" y="10" width="44" height="34" rx="5"/><path pathLength="1" class="chalk-stroke" d="m15 22 8 6-8 6"/><path pathLength="1" class="chalk-stroke" d="M27 34h12"/>',
   planeta:
-    '<circle pathLength="1" class="chalk-stroke" cx="28" cy="28" r="12"/><ellipse pathLength="1" class="chalk-stroke" cx="28" cy="28" rx="24" ry="8" transform="rotate(-22 28 28)"/>',
+    '<circle pathLength="1" class="chalk-stroke" cx="28" cy="28" r="11"/><ellipse pathLength="1" class="chalk-stroke" cx="28" cy="28" rx="23" ry="7.5" transform="rotate(-22 28 28)"/>',
   trofeo:
     '<path pathLength="1" class="chalk-stroke" d="M16 10h24v12c0 7-5 12-12 12s-12-5-12-12V10Z"/><path pathLength="1" class="chalk-stroke" d="M16 14H9v6c0 4 3 7 7 7"/><path pathLength="1" class="chalk-stroke" d="M40 14h7v6c0 4-3 7-7 7"/><path pathLength="1" class="chalk-stroke" d="M28 34v10"/><path pathLength="1" class="chalk-stroke" d="M18 44h20"/>',
   rayo:
@@ -55,448 +81,648 @@ const DOODLE_PATHS: Record<GraduationDoodle, string> = {
     '<circle pathLength="1" class="chalk-stroke" cx="28" cy="28" r="19"/><polygon pathLength="1" class="chalk-stroke" points="28,14 33,28 28,42 23,28"/><circle pathLength="1" class="chalk-stroke" cx="28" cy="28" r="2.5"/>',
 };
 
-const campusLoginUrl = graduation.program === "codeup" ? "/codeup/acceso/" : "/ai-academy/acceso/";
+const FRAME_STYLES = [
+  { value: "polaroid", label: "Polaroid clásica — Doble trazo en tiza" },
+  { value: "doble-trazo", label: "Doble trazo libre — Contorno artesanal" },
+  { value: "sello-puntos", label: "Postal punteada — Borde de puntos" },
+  { value: "esquinas-tech", label: "Esquinas en escuadra — Ángulos de taller" },
+];
+
+const DOODLE_OPTIONS = [
+  { value: "cohete", label: "Cohete" },
+  { value: "codigo", label: "Código" },
+  { value: "terminal", label: "Terminal" },
+  { value: "planeta", label: "Planeta" },
+  { value: "trofeo", label: "Trofeo" },
+  { value: "rayo", label: "Rayo" },
+  { value: "cafe", label: "Taza de café" },
+  { value: "corazon", label: "Corazón" },
+  { value: "estrella", label: "Estrella" },
+  { value: "brujula", label: "Brújula" },
+];
 ---
 
-<LayoutNavbar
-  dataFooter={{
-    title: "¿Formas parte de esta promoción de Campuslands?",
-    content: "Entra a tu campus para subir o actualizar tu fotografía y tu mensaje en esta pizarra tecnológica.",
-    buttonType: "insripcion",
-    buttonLink: campusLoginUrl,
-  }}
-  title={`${graduation.title} | Pizarra Tecnológica Campuslands`}
-  description={graduation.boardSubtitle || `Pizarra tecnológica interactiva de graduación: ${graduation.title}`}
->
-  <section
-    class="chalk-page"
-    style={`--accent: ${graduation.accent || "#2CAAFF"};`}
+<!doctype html>
+<html lang="es-GT" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <SeoHead
+      title={`${graduation.title} | Pizarra de Graduación Campuslands`}
+      description={graduation.boardSubtitle || `Pizarra interactiva de graduación: ${graduation.title}`}
+    />
+  </head>
+  <body class="chalk-body">
+  <!-- FILTROS SVG GLOBALES PARA TEXTURA REAL DE CARBONATO DE TIZA Y BOCETO FOTOGRÁFICO -->
+  <svg width="0" height="0" class="sr-only-svg" aria-hidden="true">
+    <defs>
+      <filter id="chalk-stroke-filter" x="-12%" y="-12%" width="124%" height="124%" color-interpolation-filters="sRGB">
+        <feTurbulence type="fractalNoise" baseFrequency="0.62" numOctaves="3" seed="11" result="noise" />
+        <feDisplacementMap in="SourceGraphic" in2="noise" scale="2.1" xChannelSelector="R" yChannelSelector="G" result="displaced" />
+      </filter>
+      <filter id="chalk-photo-sketch">
+        <feColorMatrix type="matrix" values="0.33 0.33 0.33 0 0  0.33 0.33 0.33 0 0  0.33 0.33 0.33 0 0  0 0 0 1 0" />
+        <feComponentTransfer>
+          <feFuncR type="linear" slope="2.0" intercept="-0.3" />
+          <feFuncG type="linear" slope="2.0" intercept="-0.3" />
+          <feFuncB type="linear" slope="1.9" intercept="-0.25" />
+        </feComponentTransfer>
+      </filter>
+    </defs>
+  </svg>
+
+  <main
+    class="chalk-viewport"
     data-chalkboard-page
     data-highlight={highlightCamper || undefined}
+    data-open-drawer={openDrawerOnLoad ? "1" : undefined}
   >
-    <div class="chalk-page__ambient" aria-hidden="true"></div>
+    <!-- MARCO FÍSICO DE MADERA TALLADA / BRONCE ENVEJECIDO QUE OCUPA EL 100% DE LA PANTALLA DISPONIBLE -->
+    <div class="board-frame">
+      <span class="board-frame__miter board-frame__miter--tl" aria-hidden="true"></span>
+      <span class="board-frame__miter board-frame__miter--tr" aria-hidden="true"></span>
+      <span class="board-frame__miter board-frame__miter--bl" aria-hidden="true"></span>
+      <span class="board-frame__miter board-frame__miter--br" aria-hidden="true"></span>
 
-    <!-- BARRA DE CONTROL INTERACTIVA SUPERIOR -->
-    <div class="chalk-dock">
-      <div class="chalk-dock__left">
-        <a class="chalk-dock__back" href="/graduaciones/">← Pizarras</a>
-        <span class="chalk-dock__badge">{graduation.code}</span>
-        <span class="chalk-dock__meta">
-          <strong>{readyEntries.length}</strong> {readyEntries.length === 1 ? "graduando en pizarra" : "graduandos en pizarra"}
-        </span>
-      </div>
+      <!-- SUPERFICIE DE PIZARRA MINERAL (#131816) -->
+      <div class="chalkboard-surface" data-chalk-slate>
+        <!-- Lienzo HTML5 para dibujo libre con tiza -->
+        <canvas class="chalk-freehand" data-freehand-canvas></canvas>
 
-      <div class="chalk-dock__controls" role="toolbar" aria-label="Controles de la Pizarra Tecnológica">
-        <button type="button" class="chalk-btn chalk-btn--primary" data-action="replay">
-          <span aria-hidden="true">✎</span>
-          <span data-replay-label>Dibujar pizarra en vivo</span>
-        </button>
-        <button type="button" class="chalk-btn" data-action="speed" title="Velocidad de dibujo">
-          Velocidad: <b data-speed-label>1x</b>
-        </button>
-        <button type="button" class="chalk-btn" data-action="instant">
-          ⚡ Completar trazo
-        </button>
-        <button type="button" class="chalk-btn" data-action="drag-mode" aria-pressed="false">
-          ✋ Mover fotos
-        </button>
-        <button type="button" class="chalk-btn" data-action="reset-layout" hidden>
-          ↺ Alinear fotos
-        </button>
-        <button type="button" class="chalk-btn" data-action="draw-mode" aria-pressed="false">
-          🖍️ Tiza libre
-        </button>
-        <button type="button" class="chalk-btn" data-action="clear-ink" hidden>
-          🧽 Borrar tiza libre
-        </button>
-        <button type="button" class="chalk-btn chalk-btn--gold" data-action="ceremony" aria-pressed="false">
-          🎬 Modo Ceremonia
-        </button>
-      </div>
-
-      <div class="chalk-dock__right">
-        <a class="chalk-btn chalk-btn--campus" href={campusLoginUrl}>
-          Subir mi foto ↗
-        </a>
-      </div>
-    </div>
-
-    <!-- MESA Y MARCO FÍSICO-TECNOLÓGICO DE LA PIZARRA -->
-    <div class="chalk-stage">
-      <!-- Marcadores de tiza físicos arriba del marco (inspirados en la imagen de referencia) -->
-      <div class="chalk-markers-ledge" aria-label="Colores de marcador de tiza">
-        <div class="chalk-markers" data-chalk-palette>
-          <button
-            type="button"
-            class="chalk-marker is-active"
-            data-color="#F8FAFC"
-            style="--m-col: #F8FAFC;"
-            title="Marcador Tiza Blanca"
-          >
-            <span class="chalk-marker__cap"></span>
-            <span class="chalk-marker__body">CAMPUS · CHALK WHITE</span>
-          </button>
-          <button
-            type="button"
-            class="chalk-marker"
-            data-color="#2CAAFF"
-            style="--m-col: #2CAAFF;"
-            title="Marcador Cian Orbital"
-          >
-            <span class="chalk-marker__cap"></span>
-            <span class="chalk-marker__body">CAMPUS · ORBITAL CYAN</span>
-          </button>
-          <button
-            type="button"
-            class="chalk-marker"
-            data-color="#7FFFDC"
-            style="--m-col: #7FFFDC;"
-            title="Marcador Verde Esmeralda"
-          >
-            <span class="chalk-marker__cap"></span>
-            <span class="chalk-marker__body">CODEUP · EMERALD</span>
-          </button>
-          <button
-            type="button"
-            class="chalk-marker"
-            data-color="#FFD584"
-            style="--m-col: #FFD584;"
-            title="Marcador Dorado Solar"
-          >
-            <span class="chalk-marker__cap"></span>
-            <span class="chalk-marker__body">SOLAR · GOLD</span>
-          </button>
-          <button
-            type="button"
-            class="chalk-marker"
-            data-color="#FF8AE2"
-            style="--m-col: #FF8AE2;"
-            title="Marcador Magenta Neón"
-          >
-            <span class="chalk-marker__cap"></span>
-            <span class="chalk-marker__body">AI · NEON ROSE</span>
-          </button>
+        <!-- Punta física de tiza que recorre la pizarra mientras dibuja en vivo -->
+        <div class="chalk-hand-stick" data-chalk-pen hidden aria-hidden="true">
+          <span class="chalk-hand-stick__tip"></span>
+          <span class="chalk-hand-stick__chalk"></span>
+          <span class="chalk-hand-stick__holder"></span>
+          <span class="chalk-hand-stick__dust"><i></i><i></i><i></i></span>
         </div>
-        <span class="chalk-markers-hint" data-draw-hint>
-          Activa “🖍️ Tiza libre” o pasa el cursor sobre cada fotografía para interactuar
-        </span>
-      </div>
 
-      <!-- MARCO TALLADO DORADO / BRONCE + CIRCUITOS CAMPUSLANDS -->
-      <div class="chalk-frame">
-        <span class="chalk-frame__corner chalk-frame__corner--tl" aria-hidden="true"></span>
-        <span class="chalk-frame__corner chalk-frame__corner--tr" aria-hidden="true"></span>
-        <span class="chalk-frame__corner chalk-frame__corner--bl" aria-hidden="true"></span>
-        <span class="chalk-frame__corner chalk-frame__corner--br" aria-hidden="true"></span>
-
-        <!-- SUPERFICIE DE LA PIZARRA NEGRA/AZUL GRAFITO -->
-        <div class="chalk-slate" data-chalk-slate>
-          <!-- Textura de polvo de tiza, cuadrícula orbital y constelaciones -->
-          <div class="chalk-slate__dust" aria-hidden="true"></div>
-          <div class="chalk-slate__grid" aria-hidden="true"></div>
-
-          <!-- Lienzo HTML5 para dibujo libre con tiza -->
-          <canvas class="chalk-freehand" data-freehand-canvas></canvas>
-
-          <!-- Puntero virtual de tiza luminosa que viaja dibujando cada tarjeta -->
-          <div class="chalk-pen" data-chalk-pen hidden aria-hidden="true">
-            <span class="chalk-pen__tip"></span>
-            <span class="chalk-pen__body">CAMPUSLANDS CHALK</span>
-            <span class="chalk-pen__spark"></span>
-          </div>
-
-          <!-- CABECERA CALIGRÁFICA DE LA PIZARRA (Inspirada en "Our travel adventure" + Cohete Campuslands) -->
-          <header class="chalk-header" data-board-header>
-            <div class="chalk-header__art">
-              <!-- Arco punteado y avión/cohete dibujado en tiza -->
-              <svg class="chalk-header__arc-svg" viewBox="0 0 680 120" fill="none" aria-hidden="true">
-                <path
-                  pathLength="1"
-                  class="chalk-arc-line"
-                  d="M22 92 C 130 16, 365 8, 555 56"
-                  stroke="rgba(248, 250, 252, 0.86)"
-                  stroke-width="3"
-                  stroke-linecap="round"
-                  stroke-dasharray="9 9"
-                />
-                <!-- Avión/Cohete de papel en tiza al final de la trayectoria -->
-                <g class="chalk-plane" transform="translate(562, 34) rotate(8)">
-                  <path
-                    pathLength="1"
-                    class="chalk-header-stroke"
-                    d="M2 22 L54 4 L32 46 L22 28 L2 22 Z"
-                    stroke="#FFFFFF"
-                    stroke-width="3"
-                    stroke-linejoin="round"
-                  />
-                  <path
-                    pathLength="1"
-                    class="chalk-header-stroke"
-                    d="M54 4 L22 28 L24 42"
-                    stroke="#7FFFDC"
-                    stroke-width="2.4"
-                    stroke-linejoin="round"
-                  />
-                </g>
-                <!-- Estrellas y símbolos de código en tiza -->
+        <!-- ZONA 1: CABECERA CALIGRÁFICA EN TIZA (Inspirada en la foto de referencia "Our travel adventure") -->
+        <header class="board-header" data-board-header>
+          <!-- Sello de cohorte dibujado en tiza a la izquierda -->
+          <div class="board-header__left">
+            <a class="board-seal-link" href="/graduaciones/" title="Ver todas las pizarras de graduación">
+              <svg class="board-seal-svg" viewBox="0 0 210 74" fill="none" aria-hidden="true">
                 <path
                   pathLength="1"
                   class="chalk-header-stroke"
-                  d="M78 32 l4 -9 l4 9 l9 4 l-9 4 l-4 9 l-4 -9 l-9 -4 Z"
-                  stroke="#FFD584"
-                  stroke-width="2"
-                />
-                <path
-                  pathLength="1"
-                  class="chalk-header-stroke"
-                  d="M465 20 l3 -7 l3 7 l7 3 l-7 3 l-3 7 l-3 -7 l-7 -3 Z"
-                  stroke="#57BBFF"
-                  stroke-width="2"
-                />
-              </svg>
-
-              <div class="chalk-header__titles">
-                <p class="chalk-header__eyebrow">
-                  <span>{graduation.program === "codeup" ? "CODEUP · SÉ UN CAMPER" : "AI ACADEMY"}</span>
-                  <i>·</i>
-                  <span>{graduation.cohortLabel || formatDate(graduation.ceremonyDate)}</span>
-                </p>
-                <h1 class="chalk-header__script" data-header-script>
-                  {graduation.boardTitle || graduation.title}
-                </h1>
-                {graduation.boardSubtitle && (
-                  <p class="chalk-header__sub" data-header-sub>{graduation.boardSubtitle}</p>
-                )}
-              </div>
-            </div>
-
-            <!-- Sello orbital dibujado en tiza a la derecha (como "SPA DAY" / insignia en la referencia) -->
-            <div class="chalk-header__seal">
-              <svg class="chalk-seal-svg" viewBox="0 0 220 110" fill="none" aria-hidden="true">
-                <path
-                  pathLength="1"
-                  class="chalk-header-stroke"
-                  d="M16 32 Q 110 10, 204 28"
-                  stroke="#FFD584"
-                  stroke-width="2.6"
+                  d="M14 20 Q 105 6, 196 18"
+                  stroke="#F3E5AB"
+                  stroke-width="2.1"
                   stroke-linecap="round"
                 />
                 <path
                   pathLength="1"
                   class="chalk-header-stroke"
-                  d="M20 82 Q 110 98, 200 78"
-                  stroke="#7FFFDC"
-                  stroke-width="2.6"
+                  d="M18 58 Q 105 70, 192 55"
+                  stroke="#FAF6EE"
+                  stroke-width="1.8"
                   stroke-linecap="round"
                 />
               </svg>
-              <div class="chalk-header__seal-copy">
-                <small>PROMOCIÓN OFICIAL</small>
-                <strong>CAMPUSLANDS</strong>
-                <span>{graduation.code} · {formatDate(graduation.ceremonyDate)}</span>
-              </div>
-            </div>
-          </header>
-
-          <!-- BARRA DE PROGRESO DEL DIBUJO EN VIVO -->
-          <div class="chalk-status-bar" data-status-bar>
-            <div class="chalk-status-bar__info">
-              <span class="chalk-status-bar__dot" aria-hidden="true"></span>
-              <span data-status-text>Preparando tiza luminosa para dibujar {readyEntries.length} recuerdos…</span>
-            </div>
-            <div class="chalk-status-bar__track" aria-hidden="true">
-              <i data-status-progress style="width: 0%"></i>
-            </div>
+              <span class="board-seal-copy">
+                <small>CAMPUSLANDS GUATEMALA</small>
+                <strong>{graduation.code} · {graduation.program === "codeup" ? "CodeUp" : "AI Academy"}</strong>
+              </span>
+            </a>
           </div>
 
-          <!-- CUADRÍCULA / LIENZO COMPLETO DE FOTOS Y TEXTOS DE LOS ALUMNOS (ENTRA TODO) -->
-          {readyEntries.length === 0 ? (
-            <div class="chalk-empty">
-              <h2>Esta pizarra está lista para recibir el primer recuerdo</h2>
-              <p>Los alumnos asignados a este bloque ya pueden entrar a su campus y subir su foto y su mensaje.</p>
-              <a class="chalk-btn chalk-btn--primary" href={campusLoginUrl}>Ir a mi campus para subir mi foto →</a>
+          <!-- Título caligráfico central + arco punteado + avión/cohete de papel en tiza -->
+          <div class="board-header__center">
+            <svg class="board-header__arc" viewBox="0 0 740 86" fill="none" aria-hidden="true">
+              <path
+                pathLength="1"
+                class="chalk-arc-line"
+                d="M18 68 C 145 10, 465 8, 632 42"
+                stroke="rgba(250, 246, 238, 0.78)"
+                stroke-width="2.3"
+                stroke-linecap="round"
+                stroke-dasharray="7 8"
+              />
+              <!-- Avión de papel en tiza blanca al extremo de la trayectoria -->
+              <g class="chalk-paper-plane" transform="translate(640, 18) rotate(7)">
+                <path
+                  pathLength="1"
+                  class="chalk-header-stroke"
+                  d="M2 18 L46 3 L27 38 L18 23 L2 18 Z"
+                  stroke="#FAF6EE"
+                  stroke-width="2.4"
+                  stroke-linejoin="round"
+                />
+                <path
+                  pathLength="1"
+                  class="chalk-header-stroke"
+                  d="M46 3 L18 23 L20 35"
+                  stroke="#F3E5AB"
+                  stroke-width="2"
+                  stroke-linejoin="round"
+                />
+              </g>
+              <!-- Pequeñas estrellas de tiza hechas a mano -->
+              <path
+                pathLength="1"
+                class="chalk-header-stroke"
+                d="M92 22 l3 -7 l3 7 l7 3 l-7 3 l-3 7 l-3 -7 l-7 -3 Z"
+                stroke="#F3E5AB"
+                stroke-width="1.6"
+              />
+              <path
+                pathLength="1"
+                class="chalk-header-stroke"
+                d="M542 15 l2.5 -6 l2.5 6 l6 2.5 l-6 2.5 l-2.5 6 l-2.5 -6 l-6 -2.5 Z"
+                stroke="#9AD0EC"
+                stroke-width="1.6"
+              />
+            </svg>
+
+            <h1 class="board-header__title" data-header-script>
+              {graduation.boardTitle || graduation.title}
+            </h1>
+            <p class="board-header__subtitle" data-header-sub>
+              {graduation.boardSubtitle || `${graduation.cohortLabel} · ${formatDate(graduation.ceremonyDate)}`}
+            </p>
+          </div>
+
+          <!-- Indicador sutil en tiza del estado del dibujo y fecha -->
+          <div class="board-header__right">
+            <div class="board-chalk-date">
+              <svg class="board-date-svg" viewBox="0 0 210 74" fill="none" aria-hidden="true">
+                <path
+                  pathLength="1"
+                  class="chalk-header-stroke"
+                  d="M12 18 C 68 8, 142 8, 198 20 C 194 40, 196 54, 192 60 C 138 68, 66 66, 14 58 Z"
+                  stroke="rgba(243, 229, 171, 0.72)"
+                  stroke-width="1.9"
+                  stroke-dasharray="5 5"
+                />
+              </svg>
+              <span class="board-date-copy">
+                <small>{graduation.cohortLabel || formatDate(graduation.ceremonyDate)}</small>
+                <strong data-status-text>Pizarra completa: {readyEntries.length} graduandos</strong>
+              </span>
             </div>
-          ) : (
-            <div
-              class="chalk-board-grid"
-              style={`--camper-count: ${readyEntries.length};`}
-              data-board-grid
-            >
-              {readyEntries.map((entry, index) => {
-                const photoSrc = graduationPhotoPublicUrl(entry.photoUrl);
-                const doodleSvg = DOODLE_PATHS[entry.doodle] || DOODLE_PATHS.cohete;
-                const tilt = entry.tilt ?? [-4, 3, -2, 4, -5, 2, -3, 5, -2, 3][index % 10];
-                return (
-                  <article
-                    class:list={[
-                      "chalk-card",
-                      `chalk-card--${entry.frameStyle || "polaroid"}`,
-                      highlightCamper === entry.id && "is-highlighted",
-                    ]}
-                    style={`--card-tilt: ${tilt}deg; --card-index: ${index};`}
-                    data-camper-card
-                    data-entry-id={entry.id}
-                    data-index={index}
-                    data-name={entry.student?.fullName || `Camper ${index + 1}`}
-                    data-role={entry.roleTitle || "Camper Graduado"}
-                    data-tagline={entry.tagline || "Fullstack Ready"}
-                    data-message={entry.message}
-                    data-photo={photoSrc}
-                  >
-                    <!-- Cinta adhesiva superior y pines que dan alusión a foto física real -->
-                    <span class="chalk-card__tape chalk-card__tape--tl" aria-hidden="true"></span>
-                    <span class="chalk-card__tape chalk-card__tape--tr" aria-hidden="true"></span>
+          </div>
+        </header>
 
-                    <!-- Marco de tiza SVG que se dibuja trazo por trazo alrededor de la foto -->
-                    <div class="chalk-card__polaroid" data-tilt-target>
-                      <span class="chalk-card__sheen" aria-hidden="true"></span>
+        <!-- ZONA 2: COLLAGE ASIMÉTRICO 5x2 DE POLAROIDS REALES + TRAZOS DE TIZA SOBRE LA PIZARRA -->
+        {readyEntries.length === 0 ? (
+          <div class="board-empty">
+            <h2>Esta pizarra está lista para recibir el primer recuerdo</h2>
+            <p>Los campers asignados a esta promoción pueden abrir el botón flotante para subir su fotografía y su dedicatoria.</p>
+            <button type="button" class="board-empty__btn" data-open-camper-drawer>
+              Subir mi fotografía y dedicatoria
+            </button>
+          </div>
+        ) : (
+          <div
+            class="board-collage"
+            style={`--camper-count: ${readyEntries.length};`}
+            data-board-grid
+          >
+            {readyEntries.map((entry, index) => {
+              const photoSrc = graduationPhotoPublicUrl(entry.photoUrl);
+              const doodleSvg = DOODLE_PATHS[entry.doodle] || DOODLE_PATHS.cohete;
+              const slot = COLLAGE_SLOTS[index % COLLAGE_SLOTS.length];
+              const tilt = entry.tilt ?? slot.tilt;
+              return (
+                <article
+                  class:list={[
+                    "camper-node",
+                    `camper-node--${entry.frameStyle || "polaroid"}`,
+                    highlightCamper === entry.id && "is-highlighted",
+                    myEntry?.id === entry.id && "is-mine",
+                  ]}
+                  style={`--ox: ${slot.ox}; --oy: ${slot.oy}; --card-tilt: ${tilt}deg; --card-index: ${index};`}
+                  data-camper-card
+                  data-entry-id={entry.id}
+                  data-index={index}
+                  data-name={entry.student?.fullName || `Camper ${index + 1}`}
+                  data-role={entry.roleTitle || "Camper Graduado"}
+                  data-tagline={entry.tagline || "Primer despliegue en vivo"}
+                  data-message={entry.message}
+                  data-photo={photoSrc}
+                >
+                  <!-- CONTENEDOR DE LA FOTOGRAFÍA POLAROID + MARCO EXTERIOR EN TIZA -->
+                  <div class="camper-node__photo-stage" data-tilt-target>
+                    <!-- Marco dibujado en tiza directamente sobre la pizarra alrededor de la Polaroid -->
+                    <svg class="camper-node__chalk-frame" viewBox="0 0 260 290" fill="none" aria-hidden="true">
+                      <!-- Primer contorno de tiza hecho a mano -->
+                      <path
+                        pathLength="1"
+                        class="chalk-stroke chalk-stroke--outer"
+                        d="M10 12 C 92 7, 174 9, 250 11 C 253 96, 251 194, 249 278 C 170 282, 86 280, 11 277 C 8 190, 9 98, 10 12 Z"
+                      />
+                      <!-- Segundo trazo desplazado (estilo "Our travel adventure") -->
+                      <path
+                        pathLength="1"
+                        class="chalk-stroke chalk-stroke--inner"
+                        d="M17 18 L243 16 L245 272 L15 273 Z"
+                      />
+                      <!-- Escuadras esquineras en tiza -->
+                      <path
+                        pathLength="1"
+                        class="chalk-stroke chalk-stroke--corners"
+                        d="M4 34 V5 H34 M226 5 H256 V34 M256 256 V285 H226 M34 285 H4 V256"
+                      />
+                    </svg>
 
-                      <svg class="chalk-card__frame-svg" viewBox="0 0 320 380" fill="none" aria-hidden="true">
-                        <!-- Trazo principal del marco en tiza -->
-                        <rect
-                          pathLength="1"
-                          class="chalk-stroke chalk-stroke--outer"
-                          x="8"
-                          y="8"
-                          width="304"
-                          height="364"
-                          rx="10"
-                        />
-                        <!-- Segundo trazo desplazado artesanal -->
-                        <path
-                          pathLength="1"
-                          class="chalk-stroke chalk-stroke--inner"
-                          d="M16 15 L303 13 L306 364 L14 366 Z"
-                        />
-                        <!-- Escuadras tecnológicas en las 4 esquinas -->
-                        <path
-                          pathLength="1"
-                          class="chalk-stroke chalk-stroke--corners"
-                          d="M4 28 V4 H28 M292 4 H316 V28 M316 352 V376 H292 M28 376 H4 V352"
-                        />
-                      </svg>
+                    <!-- Papel Polaroid físico (#FAF6EE) con cinta masking tape arriba -->
+                    <div class="polaroid-paper" data-open-spotlight>
+                      <span class="polaroid-tape" aria-hidden="true"></span>
+                      <span class="polaroid-sheen" aria-hidden="true"></span>
 
-                      <!-- Contenedor de la fotografía con fase de boceto en tiza + revelado real -->
-                      <div class="chalk-card__photo-wrap" data-open-spotlight>
+                      <div class="polaroid-photo">
                         <img
-                          class="chalk-card__img-real"
+                          class="polaroid-photo__real"
                           src={photoSrc}
                           alt={`Fotografía de graduación de ${entry.student?.fullName || "Camper"}`}
-                          loading="lazy"
+                          loading="eager"
                         />
-                        <!-- Capa de boceto en tiza cian que se dibuja primero antes de revelar la foto real -->
+                        <!-- Boceto en tiza que aparece primero durante el dibujo en vivo -->
                         <img
-                          class="chalk-card__img-sketch"
+                          class="polaroid-photo__sketch"
                           src={photoSrc}
                           alt=""
                           aria-hidden="true"
-                          loading="lazy"
+                          loading="eager"
                         />
-                        <svg class="chalk-card__hatch-svg" viewBox="0 0 260 260" fill="none" aria-hidden="true">
+                        <svg class="polaroid-photo__hatch" viewBox="0 0 220 220" fill="none" aria-hidden="true">
                           <path
                             pathLength="1"
                             class="chalk-stroke chalk-stroke--hatch"
-                            d="M18 42 L75 18 M18 98 L142 18 M18 164 L215 18 M18 232 L242 46 M68 242 L242 112 M144 242 L242 178"
+                            d="M16 40 L72 16 M16 94 L136 16 M16 154 L198 16 M22 204 L204 44 M78 204 L204 108 M138 204 L204 166"
                           />
                         </svg>
-                        <span class="chalk-card__number">#{String(index + 1).padStart(2, "0")}</span>
+
                         <button
                           type="button"
-                          class="chalk-card__redraw-btn"
+                          class="polaroid-redraw-btn"
                           data-redraw-card
-                          title="Volver a dibujar esta tarjeta en vivo"
+                          title="Trazar de nuevo este recuerdo"
                         >
-                          ✎ Redibujar
+                          Trazar de nuevo
                         </button>
                       </div>
 
-                      <!-- Etiqueta manuscrita bajo la foto + doodle tecnológico en tiza -->
-                      <div class="chalk-card__caption">
-                        <div class="chalk-card__tag-row">
-                          <span class="chalk-card__tagline" data-card-tagline>{entry.tagline || "Camper Graduado"}</span>
-                          <svg
-                            class="chalk-card__doodle-svg"
-                            viewBox="0 0 56 56"
-                            fill="none"
-                            aria-hidden="true"
-                            set:html={doodleSvg}
-                          />
-                        </div>
-                        <strong class="chalk-card__name">{entry.student?.fullName}</strong>
-                        {entry.roleTitle && <small class="chalk-card__role">{entry.roleTitle}</small>}
+                      <!-- Pie del papel Polaroid con el nombre manuscrito en tinta oscura -->
+                      <div class="polaroid-caption">
+                        <strong class="polaroid-caption__name">{entry.student?.fullName}</strong>
+                        <small class="polaroid-caption__role">{entry.roleTitle || "CodeUp · Campuslands"}</small>
                       </div>
                     </div>
 
-                    <!-- Flecha dibujada en tiza que une la foto con el mensaje escrito en la pizarra -->
-                    <div class="chalk-card__note">
-                      <svg class="chalk-card__arrow-svg" viewBox="0 0 70 34" fill="none" aria-hidden="true">
+                    <!-- Doodle dibujado en tiza en la esquina exterior de la Polaroid -->
+                    <svg
+                      class="camper-node__doodle"
+                      viewBox="0 0 56 56"
+                      fill="none"
+                      aria-hidden="true"
+                      set:html={doodleSvg}
+                    />
+                  </div>
+
+                  <!-- ANOTACIÓN MANUSCRITA EN TIZA DIRECTAMENTE SOBRE LA PIZARRA + FLECHA CURVA -->
+                  <div class="camper-node__chalk-writing">
+                    <div class="camper-node__tag-line">
+                      <svg class="camper-node__arrow" viewBox="0 0 46 28" fill="none" aria-hidden="true">
                         <path
                           pathLength="1"
                           class="chalk-stroke chalk-stroke--arrow"
-                          d="M8 4 Q 24 28, 58 20 M48 13 L60 20 L50 28"
+                          d="M36 24 C 20 24, 12 16, 12 4 M6 10 L12 3 L19 10"
                         />
                       </svg>
-                      <p class="chalk-card__message">
-                        <span class="chalk-card__message-text" data-card-message>{entry.message}</span>
-                        <span class="chalk-card__cursor" data-card-cursor aria-hidden="true">|</span>
-                      </p>
+                      <span class="camper-node__tagline" data-card-tagline>{entry.tagline}</span>
                     </div>
-                  </article>
-                );
-              })}
-            </div>
-          )}
+                    <p class="camper-node__message">
+                      <span class="camper-node__message-text" data-card-message>{entry.message}</span>
+                      <span class="camper-node__cursor" data-card-cursor hidden aria-hidden="true">|</span>
+                    </p>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
 
-          <!-- PIE DE LA PIZARRA CON LEYENDA CAMPUSLANDS -->
-          <footer class="chalk-footer">
-            <div class="chalk-footer__brand">
-              <span class="chalk-footer__orb" aria-hidden="true"></span>
-              <strong>CAMPUSLANDS GUATEMALA · PIZARRA TECNOLÓGICA DE GRADUACIÓN</strong>
-            </div>
-            <div class="chalk-footer__legend">
-              <span>★ Toca cualquier fotografía para abrir su recuerdo en grande</span>
-              <span>·</span>
-              <span>✎ Pulsa “Redibujar” en una tarjeta para ver su trazo en vivo</span>
-            </div>
-          </footer>
-        </div>
-
-        <!-- BANDEJA INFERIOR FÍSICA DE LA PIZARRA (Tizas y borrador) -->
-        <div class="chalk-tray" aria-hidden="true">
-          <span class="chalk-tray__chalk chalk-tray__chalk--white"></span>
-          <span class="chalk-tray__chalk chalk-tray__chalk--cyan"></span>
-          <span class="chalk-tray__chalk chalk-tray__chalk--mint"></span>
-          <span class="chalk-tray__eraser">BORRADOR CAMPUSLANDS</span>
-          <span class="chalk-tray__chalk chalk-tray__chalk--gold"></span>
-        </div>
-      </div>
-    </div>
-
-    <!-- MODAL SPOTLIGHT / CEREMONIA DE RECUERDO EN ALTA RESOLUCIÓN -->
-    <div class="chalk-spotlight" hidden data-spotlight-modal role="dialog" aria-modal="true" aria-label="Recuerdo de graduación">
-      <div class="chalk-spotlight__card">
-        <button type="button" class="chalk-spotlight__close" data-spotlight-close aria-label="Cerrar">×</button>
-        <div class="chalk-spotlight__media">
-          <img src="" alt="" data-spotlight-img />
-          <span class="chalk-spotlight__tag" data-spotlight-tag></span>
-        </div>
-        <div class="chalk-spotlight__body">
-          <p class="chalk-spotlight__kicker">{graduation.code} · {graduation.title}</p>
-          <h2 data-spotlight-name></h2>
-          <p class="chalk-spotlight__role" data-spotlight-role></p>
-          <blockquote data-spotlight-msg></blockquote>
-          <div class="chalk-spotlight__actions">
-            <button type="button" class="chalk-btn chalk-btn--gold" data-spotlight-applaud>
-              👏 Aplaudir a este graduando (<span data-applause-count>1</span>)
-            </button>
-            <button type="button" class="chalk-btn" data-spotlight-prev>← Anterior</button>
-            <button type="button" class="chalk-btn" data-spotlight-next>Siguiente →</button>
+        <!-- BANDEJA FÍSICA INFERIOR DE MADERA CON TIZAS REALES Y BORRADOR DE FIELTRO -->
+        <div class="chalk-ledge" aria-hidden="true">
+          <div class="chalk-ledge__groove">
+            <span class="chalk-piece chalk-piece--white"></span>
+            <span class="chalk-piece chalk-piece--cream"></span>
+            <span class="chalk-piece chalk-piece--sky"></span>
+            <span class="chalk-eraser-block">
+              <i class="chalk-eraser-block__felt"></i>
+              <b>CAMPUSLANDS</b>
+            </span>
+            <span class="chalk-piece chalk-piece--mint"></span>
+            <span class="chalk-piece chalk-piece--coral"></span>
           </div>
         </div>
       </div>
     </div>
-  </section>
-</LayoutNavbar>
+
+    <!-- BOTÓN FLOTANTE ÚNICO (FAB) EN LA ESQUINA INFERIOR DERECHA (CERO BOTONERA ARRIBA) -->
+    <div class="fab-cluster" data-fab-cluster>
+      <!-- Menú desplegable en madera oscura y latón -->
+      <div class="fab-menu" data-fab-menu hidden role="menu" aria-label="Opciones de la pizarra">
+        <div class="fab-menu__header">
+          <div>
+            <strong>Pizarra de graduación</strong>
+            <small>{graduation.code} · {readyEntries.length} recuerdos</small>
+          </div>
+          <span class="fab-menu__progress">
+            <i data-status-progress style="width: 100%"></i>
+          </span>
+        </div>
+
+        <!-- 1. Trazar pizarra en vivo + selector de ritmo -->
+        <div class="fab-menu__group">
+          <button type="button" class="fab-item fab-item--primary" data-action="replay">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M12 19l7-7 3 3-7 7-3-3z" />
+              <path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z" />
+            </svg>
+            <span>Trazar pizarra en vivo</span>
+          </button>
+
+          <div class="fab-rhythm" role="group" aria-label="Ritmo de trazo">
+            <span>Ritmo</span>
+            <div class="fab-rhythm__pills">
+              <button type="button" class="is-active" data-speed="1">1x</button>
+              <button type="button" data-speed="2">2x</button>
+              <button type="button" data-speed="4">4x</button>
+              <button type="button" data-action="instant">Completo</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. Dibujar con tiza libre sobre la pizarra -->
+        <div class="fab-menu__group">
+          <button type="button" class="fab-item" data-action="draw-mode" aria-pressed="false">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+            </svg>
+            <span>Dibujar con tiza</span>
+            <small class="fab-item__state" data-draw-state>Apagado</small>
+          </button>
+
+          <div class="fab-chalk-tray" data-chalk-palette>
+            <button type="button" class="fab-chalk-stick is-active" data-color="#FAF6EE" style="--c:#FAF6EE" title="Tiza Blanco Yeso"></button>
+            <button type="button" class="fab-chalk-stick" data-color="#F3E5AB" style="--c:#F3E5AB" title="Tiza Amarillo Pastel"></button>
+            <button type="button" class="fab-chalk-stick" data-color="#9AD0EC" style="--c:#9AD0EC" title="Tiza Azul Cielo"></button>
+            <button type="button" class="fab-chalk-stick" data-color="#A8E6CF" style="--c:#A8E6CF" title="Tiza Verde Menta"></button>
+            <button type="button" class="fab-chalk-stick" data-color="#F29F8F" style="--c:#F29F8F" title="Tiza Coral"></button>
+            <button type="button" class="fab-chalk-clear" data-action="clear-ink" hidden>Limpiar trazos</button>
+          </div>
+        </div>
+
+        <!-- 3. Acomodar fotografías Polaroid -->
+        <div class="fab-menu__group">
+          <button type="button" class="fab-item" data-action="drag-mode" aria-pressed="false">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <polyline points="5 9 2 12 5 15" /><polyline points="9 5 12 2 15 5" />
+              <polyline points="15 19 12 22 9 19" /><polyline points="19 9 22 12 19 15" />
+              <line x1="2" y1="12" x2="22" y2="12" /><line x1="12" y1="2" x2="12" y2="22" />
+            </svg>
+            <span>Acomodar fotografías</span>
+            <small class="fab-item__state" data-drag-state>Apagado</small>
+          </button>
+          <button type="button" class="fab-sub-btn" data-action="reset-layout" hidden>
+            Restaurar orden original
+          </button>
+        </div>
+
+        <!-- 4. Recorrido de ceremonia -->
+        <button type="button" class="fab-item" data-action="ceremony" aria-pressed="false">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <rect x="2" y="3" width="20" height="14" rx="2" /><line x1="8" y1="21" x2="16" y2="21" /><line x1="12" y1="17" x2="12" y2="21" />
+          </svg>
+          <span>Recorrido de ceremonia</span>
+        </button>
+
+        <!-- 5. Apartado de Graduación del Usuario Camper (Subir 1 foto y 1 texto) -->
+        <div class="fab-menu__divider"></div>
+        <button type="button" class="fab-item fab-item--camper" data-open-camper-drawer>
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <rect x="3" y="3" width="18" height="18" rx="2" />
+            <circle cx="8.5" cy="8.5" r="1.5" />
+            <polyline points="21 15 16 10 5 21" />
+          </svg>
+          <span>
+            <strong>{loggedCamper ? `Mi Graduación · ${loggedCamper.fullName.split(" ")[0]}` : "Dejar mi recuerdo (Usuario Camper)"}</strong>
+            <small>{loggedCamper ? "Subir o editar mi foto y dedicatoria" : "Inicia sesión como camper y sube tu foto y texto"}</small>
+          </span>
+        </button>
+
+        <div class="fab-menu__footer">
+          <a href="/graduaciones/">← Ver todas las pizarras</a>
+          {loggedCamper && <a href={campusUrl}>Ir a mi campus</a>}
+        </div>
+      </div>
+
+      <!-- Botón disparador flotante (Medallón de latón y pizarra) -->
+      <button
+        type="button"
+        class="fab-trigger"
+        data-fab-trigger
+        aria-expanded="false"
+        aria-label="Abrir herramientas de la pizarra"
+      >
+        <svg class="fab-trigger__icon-open" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+          <path d="m15 5 4 4" />
+        </svg>
+        <svg class="fab-trigger__icon-close" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+          <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
+        </svg>
+        <span class="fab-trigger__label">Pizarra</span>
+      </button>
+    </div>
+
+    <!-- PANEL LATERAL: APARTADO DE GRADUACIÓN DENTRO DEL USUARIO DEL CAMPER -->
+    <div class="camper-drawer-backdrop" data-camper-drawer hidden role="dialog" aria-modal="true" aria-label="Apartado de graduación del camper">
+      <aside class="camper-drawer">
+        <header class="camper-drawer__head">
+          <div>
+            <span class="camper-drawer__kicker">USUARIO CAMPER · APARTADO DE GRADUACIÓN</span>
+            <h2>{loggedCamper ? `Hola, ${loggedCamper.fullName}` : "Acceso de Camper a su Graduación"}</h2>
+          </div>
+          <button type="button" class="camper-drawer__close" data-close-camper-drawer aria-label="Cerrar">×</button>
+        </header>
+
+        {loggedCamper ? (
+          <div class="camper-drawer__body">
+            <div class="camper-user-card">
+              <div class="camper-user-card__avatar">
+                {myEntry?.photoUrl ? (
+                  <img src={graduationPhotoPublicUrl(myEntry.photoUrl)} alt={loggedCamper.fullName} data-drawer-avatar />
+                ) : (
+                  <span>{loggedCamper.fullName.split(/\s+/).slice(0, 2).map((p) => p[0]).join("").toUpperCase()}</span>
+                )}
+              </div>
+              <div class="camper-user-card__info">
+                <strong>{loggedCamper.fullName}</strong>
+                <small>{loggedCamper.email}</small>
+                <span class="camper-user-card__badge">
+                  {myEntry ? `${graduation.code} · Asignado a esta pizarra` : "Cuenta activa de estudiante"}
+                </span>
+              </div>
+              <a class="camper-user-card__campus" href={campusUrl}>Mi campus</a>
+            </div>
+
+            {myEntry ? (
+              <form class="camper-grad-form" data-drawer-grad-form data-endpoint={submitEndpoint}>
+                <input type="hidden" name="graduationId" value={graduation.id} />
+
+                <div class="camper-grad-form__preview">
+                  <div class="camper-grad-form__polaroid">
+                    <div class="camper-grad-form__photo">
+                      <img
+                        src={graduationPhotoPublicUrl(myEntry.photoUrl) || "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"}
+                        alt={loggedCamper.fullName}
+                        data-drawer-preview-img
+                      />
+                    </div>
+                    <strong>{loggedCamper.fullName}</strong>
+                    <small data-drawer-preview-role>{myEntry.roleTitle || "CodeUp · Campuslands"}</small>
+                  </div>
+
+                  <div class="camper-grad-form__upload-col">
+                    <label class="camper-upload-btn">
+                      <input type="file" name="photo" accept="image/jpeg,image/png,image/webp" data-drawer-photo-input />
+                      <span data-drawer-photo-label>
+                        {myEntry.hasPhoto ? "Reemplazar mi fotografía" : "Seleccionar mi fotografía (JPG, PNG, WebP)"}
+                      </span>
+                    </label>
+                    <p class="camper-grad-form__rule">
+                      Tu usuario cuenta con un espacio único en esta pizarra para <strong>1 fotografía</strong> y <strong>1 dedicatoria</strong>.
+                    </p>
+                  </div>
+                </div>
+
+                <div class="camper-grad-form__grid">
+                  <label class="camper-field">
+                    <span>Nota breve en tiza bajo tu fotografía (máx. 48)</span>
+                    <input type="text" name="tagline" maxlength="48" value={myEntry.tagline} required data-drawer-tag-input />
+                  </label>
+                  <label class="camper-field">
+                    <span>Rol o especialidad (máx. 70)</span>
+                    <input type="text" name="roleTitle" maxlength="70" value={myEntry.roleTitle} data-drawer-role-input />
+                  </label>
+                </div>
+
+                <label class="camper-field">
+                  <span>Tu dedicatoria en la pizarra (máx. 260 caracteres)</span>
+                  <textarea name="message" rows="3" maxlength="260" required data-drawer-msg-input>{myEntry.message}</textarea>
+                </label>
+
+                <div class="camper-grad-form__grid">
+                  <label class="camper-field">
+                    <span>Trazo del marco</span>
+                    <select name="frameStyle">
+                      {FRAME_STYLES.map((st) => (
+                        <option value={st.value} selected={myEntry.frameStyle === st.value}>{st.label}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label class="camper-field">
+                    <span>Símbolo en tiza</span>
+                    <select name="doodle">
+                      {DOODLE_OPTIONS.map((d) => (
+                        <option value={d.value} selected={myEntry.doodle === d.value}>{d.label}</option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+
+                <p class="camper-grad-form__feedback" data-drawer-feedback hidden></p>
+
+                <div class="camper-grad-form__actions">
+                  <button type="submit" class="camper-submit-btn" data-drawer-submit>
+                    Guardar en mi usuario y redibujar en pizarra
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <div class="camper-drawer__notice">
+                <p>Tu usuario (<strong>{loggedCamper.email}</strong>) no está asignado a este bloque de graduación.</p>
+                <a class="camper-submit-btn" href={campusUrl}>Ver mis bloques de graduación en el campus</a>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div class="camper-drawer__body">
+            <p class="camper-drawer__lead">
+              Ingresa con tu cuenta de camper para abrir tu apartado de graduación, subir tu fotografía y dejar escrita tu dedicatoria en esta pizarra.
+            </p>
+
+            <form class="camper-login-form" method="post" action={loginEndpoint}>
+              <input type="hidden" name="next" value={`/graduaciones/${graduation.slug}/?mi-graduacion=1`} />
+              <label class="camper-field">
+                <span>Correo de tu usuario Camper</span>
+                <input type="email" name="email" required placeholder="nombre@campers.campuslands.com" data-camper-login-email />
+              </label>
+              <label class="camper-field">
+                <span>Contraseña</span>
+                <input type="password" name="password" required placeholder="Tu contraseña del campus" data-camper-login-pass />
+              </label>
+              <button type="submit" class="camper-submit-btn">
+                Entrar a mi usuario y apartado de graduación
+              </button>
+            </form>
+
+            {readyEntries.length > 0 && (
+              <div class="camper-demo-picker">
+                <span class="camper-demo-picker__title">Prueba rápida (10 campers de esta cohorte · clave Campus2026!):</span>
+                <div class="camper-demo-picker__list">
+                  {readyEntries.map((entry) => (
+                    <button
+                      type="button"
+                      class="camper-demo-pill"
+                      data-fill-camper={entry.student?.email}
+                    >
+                      {entry.student?.fullName}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </aside>
+    </div>
+
+    <!-- MODAL SPOTLIGHT / RECORRIDO DE CEREMONIA -->
+    <div class="chalk-spotlight" hidden data-spotlight-modal role="dialog" aria-modal="true" aria-label="Recuerdo de graduación">
+      <div class="chalk-spotlight__card">
+        <button type="button" class="chalk-spotlight__close" data-spotlight-close aria-label="Cerrar">×</button>
+        <div class="chalk-spotlight__polaroid">
+          <span class="polaroid-tape" aria-hidden="true"></span>
+          <div class="chalk-spotlight__photo">
+            <img src="" alt="" data-spotlight-img />
+          </div>
+          <strong class="chalk-spotlight__polaroid-name" data-spotlight-polaroid-name></strong>
+          <small class="chalk-spotlight__polaroid-role" data-spotlight-role></small>
+        </div>
+        <div class="chalk-spotlight__body">
+          <p class="chalk-spotlight__kicker">{graduation.code} · {graduation.title}</p>
+          <span class="chalk-spotlight__tag" data-spotlight-tag></span>
+          <h2 data-spotlight-name></h2>
+          <blockquote data-spotlight-msg></blockquote>
+          <div class="chalk-spotlight__actions">
+            <button type="button" class="spotlight-btn spotlight-btn--gold" data-spotlight-applaud>
+              Celebrar este logro (<span data-applause-count>1</span>)
+            </button>
+            <button type="button" class="spotlight-btn" data-spotlight-prev>Anterior</button>
+            <button type="button" class="spotlight-btn" data-spotlight-next>Siguiente</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+  </body>
+</html>
 
 <script>
   function initTechnologicalChalkboard() {
@@ -509,15 +735,20 @@ const campusLoginUrl = graduation.program === "codeup" ? "/codeup/acceso/" : "/a
     const statusText = root.querySelector<HTMLElement>("[data-status-text]");
     const statusProgress = root.querySelector<HTMLElement>("[data-status-progress]");
     const cards = Array.from(root.querySelectorAll<HTMLElement>("[data-camper-card]"));
-    const speedLabel = root.querySelector<HTMLElement>("[data-speed-label]");
-    const drawHint = root.querySelector<HTMLElement>("[data-draw-hint]");
+
+    // Controles del botón flotante (FAB)
+    const fabCluster = root.querySelector<HTMLElement>("[data-fab-cluster]");
+    const fabTrigger = root.querySelector<HTMLButtonElement>("[data-fab-trigger]");
+    const fabMenu = root.querySelector<HTMLElement>("[data-fab-menu]");
 
     const btnReplay = root.querySelector<HTMLButtonElement>('[data-action="replay"]');
-    const btnSpeed = root.querySelector<HTMLButtonElement>('[data-action="speed"]');
     const btnInstant = root.querySelector<HTMLButtonElement>('[data-action="instant"]');
+    const speedBtns = Array.from(root.querySelectorAll<HTMLButtonElement>("[data-speed]"));
     const btnDragMode = root.querySelector<HTMLButtonElement>('[data-action="drag-mode"]');
+    const dragStateEl = root.querySelector<HTMLElement>("[data-drag-state]");
     const btnResetLayout = root.querySelector<HTMLButtonElement>('[data-action="reset-layout"]');
     const btnDrawMode = root.querySelector<HTMLButtonElement>('[data-action="draw-mode"]');
+    const drawStateEl = root.querySelector<HTMLElement>("[data-draw-state]");
     const btnClearInk = root.querySelector<HTMLButtonElement>('[data-action="clear-ink"]');
     const btnCeremony = root.querySelector<HTMLButtonElement>('[data-action="ceremony"]');
 
@@ -530,12 +761,31 @@ const campusLoginUrl = graduation.program === "codeup" ? "/codeup/acceso/" : "/a
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const wait = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms / speedMultiplier));
 
+    // Abrir / cerrar menú del botón flotante (FAB)
+    function setFabOpen(open: boolean) {
+      if (!fabMenu || !fabTrigger) return;
+      fabMenu.hidden = !open;
+      fabTrigger.setAttribute("aria-expanded", String(open));
+      fabCluster?.classList.toggle("is-open", open);
+    }
+
+    fabTrigger?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      setFabOpen(Boolean(fabMenu?.hidden));
+    });
+
+    document.addEventListener("pointerdown", (e) => {
+      if (fabMenu && !fabMenu.hidden && !fabCluster?.contains(e.target as Node)) {
+        setFabOpen(false);
+      }
+    });
+
     function movePenTo(target: Element | null) {
       if (!pen || !slate || !target || reducedMotion) return;
       const slateRect = slate.getBoundingClientRect();
       const targetRect = target.getBoundingClientRect();
-      const x = Math.max(24, Math.min(slateRect.width - 140, targetRect.left - slateRect.left + targetRect.width * 0.55));
-      const y = Math.max(24, Math.min(slateRect.height - 60, targetRect.top - slateRect.top + targetRect.height * 0.42));
+      const x = Math.max(20, Math.min(slateRect.width - 110, targetRect.left - slateRect.left + targetRect.width * 0.52));
+      const y = Math.max(20, Math.min(slateRect.height - 50, targetRect.top - slateRect.top + targetRect.height * 0.45));
       pen.hidden = false;
       pen.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`;
     }
@@ -554,11 +804,11 @@ const campusLoginUrl = graduation.program === "codeup" ? "/codeup/acceso/" : "/a
 
       msgEl.textContent = "";
       if (cursorEl) cursorEl.hidden = false;
-      const step = Math.max(2, Math.ceil(fullText.length / 32));
+      const step = Math.max(3, Math.ceil(fullText.length / 26));
       for (let i = step; i <= fullText.length; i += step) {
         if (token !== runToken) return;
         msgEl.textContent = fullText.slice(0, i);
-        await wait(24);
+        await wait(20);
       }
       msgEl.textContent = fullText;
       if (cursorEl) cursorEl.hidden = true;
@@ -568,7 +818,7 @@ const campusLoginUrl = graduation.program === "codeup" ? "/codeup/acceso/" : "/a
       if (token !== runToken) return;
       const camperName = card.dataset.name || `Camper ${index + 1}`;
       if (statusText) {
-        statusText.textContent = `Dibujando recuerdo ${index + 1} de ${total}: ${camperName}…`;
+        statusText.textContent = `Trazando a ${camperName} (${index + 1}/${total})…`;
       }
       if (statusProgress) {
         statusProgress.style.width = `${Math.round(((index + 0.35) / Math.max(1, total)) * 100)}%`;
@@ -576,12 +826,12 @@ const campusLoginUrl = graduation.program === "codeup" ? "/codeup/acceso/" : "/a
 
       card.classList.remove("is-drawn");
       card.classList.add("is-visible", "is-drawing");
-      movePenTo(card.querySelector(".chalk-card__polaroid") || card);
+      movePenTo(card.querySelector(".camper-node__photo-stage") || card);
 
-      await wait(340);
+      await wait(300);
       if (token !== runToken) return;
 
-      movePenTo(card.querySelector(".chalk-card__note") || card);
+      movePenTo(card.querySelector(".camper-node__chalk-writing") || card);
       await typewriteCardMessage(card, token);
       if (token !== runToken) return;
 
@@ -590,7 +840,7 @@ const campusLoginUrl = graduation.program === "codeup" ? "/codeup/acceso/" : "/a
       if (statusProgress) {
         statusProgress.style.width = `${Math.round(((index + 1) / Math.max(1, total)) * 100)}%`;
       }
-      await wait(140);
+      await wait(110);
     }
 
     function completeAllInstantly() {
@@ -607,7 +857,7 @@ const campusLoginUrl = graduation.program === "codeup" ? "/codeup/acceso/" : "/a
       if (pen) pen.hidden = true;
       if (statusProgress) statusProgress.style.width = "100%";
       if (statusText) {
-        statusText.textContent = `✓ Pizarra Tecnológica completa · ${cards.length} recuerdos dibujados en tiza luminosa.`;
+        statusText.textContent = `Pizarra completa: ${cards.length} graduandos`;
       }
     }
 
@@ -625,13 +875,13 @@ const campusLoginUrl = graduation.program === "codeup" ? "/codeup/acceso/" : "/a
         if (msgEl) msgEl.textContent = "";
       });
 
-      if (statusProgress) statusProgress.style.width = "4%";
-      if (statusText) statusText.textContent = "Trazando título caligráfico y trayectoria orbital de Campuslands…";
+      if (statusProgress) statusProgress.style.width = "5%";
+      if (statusText) statusText.textContent = "Trazando encabezado de la promoción…";
 
       void header?.offsetWidth;
       header?.classList.add("is-drawn");
       movePenTo(header);
-      await wait(650);
+      await wait(520);
       if (token !== runToken) return;
 
       for (let i = 0; i < cards.length; i += 1) {
@@ -642,25 +892,29 @@ const campusLoginUrl = graduation.program === "codeup" ? "/codeup/acceso/" : "/a
       if (token === runToken) {
         if (pen) pen.hidden = true;
         if (statusText) {
-          statusText.textContent = `✓ Pizarra Tecnológica completa · ${cards.length} recuerdos dibujados en vivo.`;
+          statusText.textContent = `Pizarra completa: ${cards.length} graduandos`;
         }
       }
     }
 
     btnReplay?.addEventListener("click", () => {
+      setFabOpen(false);
       void playFullBoardAnimation();
     });
 
     btnInstant?.addEventListener("click", () => {
+      setFabOpen(false);
       completeAllInstantly();
     });
 
-    btnSpeed?.addEventListener("click", () => {
-      speedMultiplier = speedMultiplier === 1 ? 2 : speedMultiplier === 2 ? 4 : 1;
-      if (speedLabel) speedLabel.textContent = `${speedMultiplier}x`;
+    speedBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        speedMultiplier = Number(btn.dataset.speed) || 1;
+        speedBtns.forEach((b) => b.classList.toggle("is-active", b === btn));
+      });
     });
 
-    // Redibujar una sola tarjeta bajo demanda
+    // Redibujar una sola tarjeta bajo demanda y efecto 3D sobre la Polaroid física
     cards.forEach((card, index) => {
       const redrawBtn = card.querySelector<HTMLButtonElement>("[data-redraw-card]");
       redrawBtn?.addEventListener("click", async (event) => {
@@ -668,43 +922,43 @@ const campusLoginUrl = graduation.program === "codeup" ? "/codeup/acceso/" : "/a
         const token = ++runToken;
         await animateSingleCard(card, token, index, cards.length);
         if (pen) pen.hidden = true;
-        if (statusText) statusText.textContent = `✓ Recuerdo de ${card.dataset.name} redibujado en vivo.`;
+        if (statusText) statusText.textContent = `Retrato de ${card.dataset.name} trazado de nuevo`;
       });
 
-      // Efecto físico 3D Tilt + brillo de papel fotográfico al mover el cursor
-      const polaroid = card.querySelector<HTMLElement>("[data-tilt-target]");
-      polaroid?.addEventListener("pointermove", (e) => {
+      const stage = card.querySelector<HTMLElement>("[data-tilt-target]");
+      stage?.addEventListener("pointermove", (e) => {
         if (dragMode || freehandMode) return;
-        const rect = polaroid.getBoundingClientRect();
+        const rect = stage.getBoundingClientRect();
         const px = (e.clientX - rect.left) / rect.width;
         const py = (e.clientY - rect.top) / rect.height;
-        const rx = (0.5 - py) * 14;
-        const ry = (px - 0.5) * 14;
-        polaroid.style.setProperty("--rx", `${rx.toFixed(2)}deg`);
-        polaroid.style.setProperty("--ry", `${ry.toFixed(2)}deg`);
-        polaroid.style.setProperty("--gx", `${(px * 100).toFixed(1)}%`);
-        polaroid.style.setProperty("--gy", `${(py * 100).toFixed(1)}%`);
+        const rx = (0.5 - py) * 10;
+        const ry = (px - 0.5) * 10;
+        stage.style.setProperty("--rx", `${rx.toFixed(2)}deg`);
+        stage.style.setProperty("--ry", `${ry.toFixed(2)}deg`);
+        stage.style.setProperty("--gx", `${(px * 100).toFixed(1)}%`);
+        stage.style.setProperty("--gy", `${(py * 100).toFixed(1)}%`);
         card.classList.add("is-tilting");
       });
 
-      polaroid?.addEventListener("pointerleave", () => {
+      stage?.addEventListener("pointerleave", () => {
         card.classList.remove("is-tilting");
-        polaroid.style.removeProperty("--rx");
-        polaroid.style.removeProperty("--ry");
+        stage.style.removeProperty("--rx");
+        stage.style.removeProperty("--ry");
       });
     });
 
-    // MODO LIENZO ARRASTRABLE (MOVER FOTOS FÍSICAMENTE EN LA PIZARRA)
+    // MODO ACOMODAR FOTOGRAFÍAS (DRAG & DROP LIBRE SOBRE LA PIZARRA)
     btnDragMode?.addEventListener("click", () => {
       dragMode = !dragMode;
       if (dragMode && freehandMode) btnDrawMode?.click();
       btnDragMode.setAttribute("aria-pressed", String(dragMode));
       btnDragMode.classList.toggle("is-active", dragMode);
       root.classList.toggle("is-drag-mode", dragMode);
-      if (drawHint) {
-        drawHint.textContent = dragMode
-          ? "Modo Mover Fotos activo: arrastra cualquier Polaroid para acomodarla libremente en la pizarra"
-          : "Activa “🖍️ Tiza libre” o pasa el cursor sobre cada fotografía para interactuar";
+      if (dragStateEl) dragStateEl.textContent = dragMode ? "Activo" : "Apagado";
+      if (statusText) {
+        statusText.textContent = dragMode
+          ? "Arrastra cualquier fotografía para reacomodarla"
+          : `Pizarra completa: ${cards.length} graduandos`;
       }
     });
 
@@ -756,10 +1010,10 @@ const campusLoginUrl = graduation.program === "codeup" ? "/codeup/acceso/" : "/a
       btnResetLayout.hidden = true;
     });
 
-    // MODO TIZA LIBRE (DIBUJAR EN LA PIZARRA CON LOS 5 MARCADORES DE TIZA)
+    // MODO DIBUJAR CON TIZA LIBRE
     const canvas = root.querySelector<HTMLCanvasElement>("[data-freehand-canvas]");
     const palette = root.querySelector<HTMLElement>("[data-chalk-palette]");
-    let chalkColor = "#F8FAFC";
+    let chalkColor = "#FAF6EE";
 
     function resizeCanvas() {
       if (!canvas || !slate) return;
@@ -777,8 +1031,8 @@ const campusLoginUrl = graduation.program === "codeup" ? "/codeup/acceso/" : "/a
     palette?.addEventListener("click", (event) => {
       const btn = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-color]");
       if (!btn) return;
-      chalkColor = btn.dataset.color || "#F8FAFC";
-      palette.querySelectorAll(".chalk-marker").forEach((m) => m.classList.toggle("is-active", m === btn));
+      chalkColor = btn.dataset.color || "#FAF6EE";
+      palette.querySelectorAll(".fab-chalk-stick").forEach((m) => m.classList.toggle("is-active", m === btn));
       if (!freehandMode) btnDrawMode?.click();
     });
 
@@ -788,11 +1042,12 @@ const campusLoginUrl = graduation.program === "codeup" ? "/codeup/acceso/" : "/a
       btnDrawMode.setAttribute("aria-pressed", String(freehandMode));
       btnDrawMode.classList.toggle("is-active", freehandMode);
       root.classList.toggle("is-draw-mode", freehandMode);
+      if (drawStateEl) drawStateEl.textContent = freehandMode ? "Activo" : "Apagado";
       resizeCanvas();
-      if (drawHint) {
-        drawHint.textContent = freehandMode
-          ? "Modo Tiza Libre activo: dibuja sobre la pizarra con el marcador seleccionado arriba"
-          : "Activa “🖍️ Tiza libre” o pasa el cursor sobre cada fotografía para interactuar";
+      if (statusText) {
+        statusText.textContent = freehandMode
+          ? "Trazo libre activo: dibuja sobre la pizarra"
+          : `Pizarra completa: ${cards.length} graduandos`;
       }
     });
 
@@ -818,20 +1073,17 @@ const campusLoginUrl = graduation.program === "codeup" ? "/codeup/acceso/" : "/a
 
       ctx.save();
       ctx.strokeStyle = chalkColor;
-      ctx.lineWidth = 4.2;
+      ctx.lineWidth = 3.6;
       ctx.lineCap = "round";
-      ctx.shadowColor = chalkColor;
-      ctx.shadowBlur = 8;
       ctx.beginPath();
       ctx.moveTo(lastPt.x, lastPt.y);
       ctx.lineTo(nx, ny);
       ctx.stroke();
 
-      // Textura granulada de tiza
-      for (let i = 0; i < 4; i += 1) {
+      for (let i = 0; i < 5; i += 1) {
         ctx.fillStyle = chalkColor;
-        ctx.globalAlpha = 0.45;
-        ctx.fillRect(nx + (Math.random() - 0.5) * 8, ny + (Math.random() - 0.5) * 8, 1.8, 1.8);
+        ctx.globalAlpha = 0.42;
+        ctx.fillRect(nx + (Math.random() - 0.5) * 7, ny + (Math.random() - 0.5) * 7, 1.5, 1.5);
       }
       ctx.restore();
       lastPt = { x: nx, y: ny };
@@ -850,11 +1102,130 @@ const campusLoginUrl = graduation.program === "codeup" ? "/codeup/acceso/" : "/a
       btnClearInk.hidden = true;
     });
 
-    // MODAL SPOTLIGHT Y MODO CEREMONIA
+    // APARTADO DE GRADUACIÓN DEL CAMPER (DRAWER DESLIZANTE)
+    const camperDrawer = root.querySelector<HTMLElement>("[data-camper-drawer]");
+    const openDrawerBtns = Array.from(root.querySelectorAll<HTMLElement>("[data-open-camper-drawer]"));
+    const closeDrawerBtn = root.querySelector<HTMLButtonElement>("[data-close-camper-drawer]");
+
+    function setDrawerOpen(open: boolean) {
+      if (!camperDrawer) return;
+      camperDrawer.hidden = !open;
+      if (open) setFabOpen(false);
+    }
+
+    openDrawerBtns.forEach((btn) => btn.addEventListener("click", () => setDrawerOpen(true)));
+    closeDrawerBtn?.addEventListener("click", () => setDrawerOpen(false));
+    camperDrawer?.addEventListener("click", (e) => {
+      if (e.target === camperDrawer) setDrawerOpen(false);
+    });
+
+    if (root.dataset.openDrawer === "1") {
+      setDrawerOpen(true);
+    }
+
+    // Selector rápido de camper de prueba en el login del drawer
+    const loginEmailInput = root.querySelector<HTMLInputElement>("[data-camper-login-email]");
+    const loginPassInput = root.querySelector<HTMLInputElement>("[data-camper-login-pass]");
+    root.querySelectorAll<HTMLButtonElement>("[data-fill-camper]").forEach((pill) => {
+      pill.addEventListener("click", () => {
+        if (loginEmailInput) loginEmailInput.value = pill.dataset.fillCamper || "";
+        if (loginPassInput) loginPassInput.value = "Campus2026!";
+      });
+    });
+
+    // Formulario de subida de 1 foto y 1 texto desde el usuario del camper en el drawer
+    const drawerForm = root.querySelector<HTMLFormElement>("[data-drawer-grad-form]");
+    const drawerPhotoInput = root.querySelector<HTMLInputElement>("[data-drawer-photo-input]");
+    const drawerPhotoLabel = root.querySelector<HTMLElement>("[data-drawer-photo-label]");
+    const drawerPreviewImg = root.querySelector<HTMLImageElement>("[data-drawer-preview-img]");
+    const drawerAvatarImg = root.querySelector<HTMLImageElement>("[data-drawer-avatar]");
+    const drawerFeedback = root.querySelector<HTMLElement>("[data-drawer-feedback]");
+    const drawerSubmit = root.querySelector<HTMLButtonElement>("[data-drawer-submit]");
+
+    drawerPhotoInput?.addEventListener("change", () => {
+      const file = drawerPhotoInput.files?.[0];
+      if (!file) return;
+      const previewUrl = URL.createObjectURL(file);
+      if (drawerPreviewImg) drawerPreviewImg.src = previewUrl;
+      if (drawerAvatarImg) drawerAvatarImg.src = previewUrl;
+      if (drawerPhotoLabel) drawerPhotoLabel.textContent = `Fotografía lista: ${file.name}`;
+    });
+
+    drawerForm?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!drawerForm || !drawerSubmit) return;
+      const endpoint = drawerForm.dataset.endpoint || "/codeup/campus/graduacion/";
+      drawerSubmit.disabled = true;
+      const prevText = drawerSubmit.textContent;
+      drawerSubmit.textContent = "Guardando en tu usuario y pizarra…";
+      if (drawerFeedback) {
+        drawerFeedback.hidden = true;
+        drawerFeedback.className = "camper-grad-form__feedback";
+      }
+
+      try {
+        const body = new FormData(drawerForm);
+        const res = await fetch(endpoint, { method: "POST", body });
+        const payload = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(payload?.error || "No se pudo guardar tu recuerdo.");
+        }
+        const savedEntry = payload?.data?.myEntry;
+        if (drawerFeedback) {
+          drawerFeedback.textContent = "Tu fotografía y tu dedicatoria se actualizaron en la pizarra.";
+          drawerFeedback.classList.add("is-ok");
+          drawerFeedback.hidden = false;
+        }
+        // Actualizar la tarjeta del camper en vivo en la pizarra y volver a trazarla
+        const myCard = cards.find((c) => Number(c.dataset.entryId) === Number(savedEntry?.id)) || root.querySelector<HTMLElement>(".camper-node.is-mine");
+        if (myCard && savedEntry) {
+          const newMsg = String(body.get("message") || savedEntry.message || "");
+          const newTag = String(body.get("tagline") || savedEntry.tagline || "");
+          const newRole = String(body.get("roleTitle") || savedEntry.roleTitle || "");
+          myCard.dataset.message = newMsg;
+          myCard.dataset.tagline = newTag;
+          myCard.dataset.role = newRole;
+          const tagEl = myCard.querySelector<HTMLElement>("[data-card-tagline]");
+          const roleEl = myCard.querySelector<HTMLElement>(".polaroid-caption__role");
+          if (tagEl) tagEl.textContent = newTag;
+          if (roleEl) roleEl.textContent = newRole;
+          const file = drawerPhotoInput?.files?.[0];
+          if (file) {
+            const localPhoto = URL.createObjectURL(file);
+            myCard.dataset.photo = localPhoto;
+            myCard.querySelectorAll<HTMLImageElement>("img").forEach((img) => {
+              img.src = localPhoto;
+            });
+          }
+          window.setTimeout(() => {
+            setDrawerOpen(false);
+            const idx = Number(myCard.dataset.index || 0);
+            const token = ++runToken;
+            void animateSingleCard(myCard, token, idx, cards.length).then(() => {
+              if (pen) pen.hidden = true;
+            });
+          }, 650);
+        } else {
+          window.setTimeout(() => window.location.reload(), 700);
+        }
+      } catch (err) {
+        if (drawerFeedback) {
+          drawerFeedback.textContent = err instanceof Error ? err.message : "No se pudo guardar.";
+          drawerFeedback.classList.add("is-err");
+          drawerFeedback.hidden = false;
+        }
+      } finally {
+        drawerSubmit.disabled = false;
+        drawerSubmit.textContent = prevText;
+      }
+    });
+
+    // MODAL SPOTLIGHT Y RECORRIDO DE CEREMONIA
     const modal = root.querySelector<HTMLElement>("[data-spotlight-modal]");
     const modalImg = root.querySelector<HTMLImageElement>("[data-spotlight-img]");
     const modalTag = root.querySelector<HTMLElement>("[data-spotlight-tag]");
     const modalName = root.querySelector<HTMLElement>("[data-spotlight-name]");
+    const modalPolaroidName = root.querySelector<HTMLElement>("[data-spotlight-polaroid-name]");
     const modalRole = root.querySelector<HTMLElement>("[data-spotlight-role]");
     const modalMsg = root.querySelector<HTMLElement>("[data-spotlight-msg]");
     const applauseCountEl = root.querySelector<HTMLElement>("[data-applause-count]");
@@ -869,12 +1240,13 @@ const campusLoginUrl = graduation.program === "codeup" ? "/codeup/acceso/" : "/a
         modalImg.src = card.dataset.photo || "";
         modalImg.alt = card.dataset.name || "";
       }
-      if (modalTag) modalTag.textContent = card.dataset.tagline || "Camper Graduado";
+      if (modalTag) modalTag.textContent = card.dataset.tagline || "Primer despliegue en vivo";
       if (modalName) modalName.textContent = card.dataset.name || "";
+      if (modalPolaroidName) modalPolaroidName.textContent = card.dataset.name || "";
       if (modalRole) modalRole.textContent = card.dataset.role || "";
       if (modalMsg) modalMsg.textContent = `“${card.dataset.message || ""}”`;
       if (applauseCountEl) {
-        applauseCountEl.textContent = String(applauseMap.get(activeSpotIndex) ?? 12 + activeSpotIndex * 3);
+        applauseCountEl.textContent = String(applauseMap.get(activeSpotIndex) ?? 14 + activeSpotIndex * 3);
       }
       modal.hidden = false;
     }
@@ -905,12 +1277,13 @@ const campusLoginUrl = graduation.program === "codeup" ? "/codeup/acceso/" : "/a
     root.querySelector("[data-spotlight-next]")?.addEventListener("click", () => openSpotlightAt(activeSpotIndex + 1));
 
     root.querySelector("[data-spotlight-applaud]")?.addEventListener("click", () => {
-      const nextCount = (applauseMap.get(activeSpotIndex) ?? 12 + activeSpotIndex * 3) + 1;
+      const nextCount = (applauseMap.get(activeSpotIndex) ?? 14 + activeSpotIndex * 3) + 1;
       applauseMap.set(activeSpotIndex, nextCount);
       if (applauseCountEl) applauseCountEl.textContent = String(nextCount);
     });
 
     btnCeremony?.addEventListener("click", () => {
+      setFabOpen(false);
       if (ceremonyTimer) {
         closeSpotlight();
         return;
@@ -925,14 +1298,17 @@ const campusLoginUrl = graduation.program === "codeup" ? "/codeup/acceso/" : "/a
     });
 
     window.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        if (modal && !modal.hidden) closeSpotlight();
+        if (camperDrawer && !camperDrawer.hidden) setDrawerOpen(false);
+        setFabOpen(false);
+      }
       if (modal && !modal.hidden) {
-        if (event.key === "Escape") closeSpotlight();
         if (event.key === "ArrowRight") openSpotlightAt(activeSpotIndex + 1);
         if (event.key === "ArrowLeft") openSpotlightAt(activeSpotIndex - 1);
       }
     });
 
-    // Arrancar la coreografía de dibujo en vivo al abrir la pizarra
     void playFullBoardAnimation();
   }
 
@@ -943,254 +1319,120 @@ const campusLoginUrl = graduation.program === "codeup" ? "/codeup/acceso/" : "/a
 <style>
   @import url("https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Kalam:wght@400;700&display=swap");
 
-  .chalk-page {
-    position: relative;
-    min-height: 100vh;
-    padding: clamp(5.8rem, 8vw, 7.2rem) clamp(0.75rem, 2.2vw, 2rem) 4.5rem;
-    color: #f8fafc;
-    background: #030712;
-    overflow-x: hidden;
-    isolation: isolate;
-  }
-
-  .chalk-page__ambient {
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    background:
-      radial-gradient(circle at 12% 15%, color-mix(in srgb, var(--accent) 24%, transparent), transparent 45%),
-      radial-gradient(circle at 88% 18%, rgb(0 217 164 / 15%), transparent 45%),
-      radial-gradient(circle at 50% 80%, rgb(255 197 107 / 10%), transparent 55%),
-      linear-gradient(180deg, #040918 0%, #071126 50%, #030712 100%);
-  }
-
-  /* BARRA DE CONTROL SUPERIOR */
-  .chalk-dock {
-    position: sticky;
-    top: 4.8rem;
-    z-index: 40;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
-    max-width: 96rem;
-    margin: 0 auto 1.25rem;
-    padding: 0.65rem 1rem;
-    border: 1px solid rgb(255 255 255 / 14%);
-    border-radius: 1.15rem;
-    background: rgb(5 12 32 / 88%);
-    backdrop-filter: blur(16px);
-    box-shadow: 0 1.2rem 3rem rgb(0 0 0 / 50%);
-  }
-
-  .chalk-dock__left,
-  .chalk-dock__controls,
-  .chalk-dock__right {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem;
-  }
-
-  .chalk-dock__back {
-    color: #9ad8ff;
-    font-size: 0.86rem;
-    font-weight: 700;
-    text-decoration: none;
-  }
-
-  .chalk-dock__badge {
-    padding: 0.28rem 0.65rem;
-    border-radius: 999px;
-    color: #04101f;
-    background: var(--accent);
-    font: 800 0.68rem/1 Menlo, Monaco, Consolas, monospace;
-    letter-spacing: 0.06em;
-  }
-
-  .chalk-dock__meta {
-    color: rgb(224 242 255 / 80%);
-    font-size: 0.84rem;
-  }
-
-  .chalk-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.42rem;
-    min-height: 2.25rem;
-    padding: 0 0.85rem;
-    border: 1px solid rgb(255 255 255 / 16%);
-    border-radius: 0.75rem;
-    color: #ecf6ff;
-    background: rgb(14 29 66 / 75%);
-    font: inherit;
-    font-size: 0.8rem;
-    font-weight: 700;
-    text-decoration: none;
-    cursor: pointer;
-    transition: transform 0.18s, border-color 0.18s, background 0.18s;
-  }
-
-  .chalk-btn:hover {
-    transform: translateY(-1px);
-    border-color: var(--accent);
-  }
-
-  .chalk-btn.is-active,
-  .chalk-btn--primary {
-    border-color: transparent;
-    color: #03131e;
-    background: linear-gradient(110deg, #2caaff, #00d9a4);
-  }
-
-  .chalk-btn--gold {
-    border-color: rgb(255 213 132 / 45%);
-    color: #ffe3a8;
-    background: rgb(88 60 14 / 55%);
-  }
-
-  .chalk-btn--campus {
-    border-color: rgb(0 217 164 / 45%);
-    color: #7fffdc;
-  }
-
-  /* MARCADORES DE TIZA EN LA REPISA SUPERIOR */
-  .chalk-stage {
-    max-width: 96rem;
-    margin: 0 auto;
-  }
-
-  .chalk-markers-ledge {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.8rem;
-    padding: 0 1.2rem 0.6rem;
-  }
-
-  .chalk-markers {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.6rem;
-  }
-
-  .chalk-marker {
-    display: inline-flex;
-    align-items: center;
+  :global(body.chalk-body) {
+    margin: 0;
     padding: 0;
-    border: 1px solid rgb(255 255 255 / 20%);
-    border-radius: 999px;
-    background: #101b37;
-    cursor: pointer;
-    overflow: hidden;
-    transition: transform 0.2s, box-shadow 0.2s;
+    background: #090807;
+    overflow-x: hidden;
   }
 
-  .chalk-marker:hover,
-  .chalk-marker.is-active {
-    transform: translateY(-3px) scale(1.03);
-    box-shadow: 0 0 1rem var(--m-col);
-    border-color: var(--m-col);
+  .sr-only-svg {
+    position: absolute;
+    width: 0;
+    height: 0;
+    pointer-events: none;
   }
 
-  .chalk-marker__cap {
-    width: 1.35rem;
-    height: 1.3rem;
-    background: var(--m-col);
-  }
-
-  .chalk-marker__body {
-    padding: 0.22rem 0.7rem;
-    color: #e6f2ff;
-    font: 800 0.6rem/1 Menlo, Monaco, Consolas, monospace;
-    letter-spacing: 0.08em;
-  }
-
-  .chalk-markers-hint {
-    color: rgb(206 230 255 / 68%);
-    font-size: 0.78rem;
-  }
-
-  /* MARCO FÍSICO TALLADO (Inspirado en el marco dorado/bronce de la referencia + circuitos Campuslands) */
-  .chalk-frame {
+  /* VISTA 100dvh DE PANTALLA COMPLETA: LA PIZARRA ES LA PÁGINA */
+  .chalk-viewport {
     position: relative;
-    padding: clamp(0.8rem, 1.8vw, 1.45rem);
-    border-radius: 1.8rem;
+    width: 100vw;
+    min-height: 100dvh;
+    padding: clamp(6px, 0.9vw, 14px);
     background:
+      radial-gradient(circle at 50% 0%, #241b13 0%, #110e0b 65%, #090807 100%);
+    color: #faf6ee;
+    box-sizing: border-box;
+    overflow-x: hidden;
+  }
+
+  @media (min-width: 1024px) {
+    .chalk-viewport {
+      height: 100dvh;
+      overflow: hidden;
+    }
+  }
+
+  /* MARCO FÍSICO DE MADERA NOGAL Y BISEL DE LATÓN/BRONCE */
+  .board-frame {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    min-height: calc(100dvh - 28px);
+    padding: clamp(10px, 1.25vw, 18px) clamp(12px, 1.4vw, 22px) clamp(16px, 1.6vw, 24px);
+    border-radius: 14px;
+    background:
+      repeating-linear-gradient(
+        90deg,
+        rgba(28, 17, 7, 0.14) 0px,
+        rgba(28, 17, 7, 0.14) 2px,
+        transparent 2px,
+        transparent 9px
+      ),
       linear-gradient(
-        140deg,
-        #c89b46 0%,
-        #704e18 18%,
-        #e4ba66 36%,
-        #593d10 54%,
-        #b88937 74%,
-        #4a320c 90%,
-        #b68a3a 100%
+        145deg,
+        #8c622d 0%,
+        #593b16 18%,
+        #b08243 36%,
+        #4a2f10 54%,
+        #966b33 74%,
+        #3f280d 92%,
+        #7d5726 100%
       );
     box-shadow:
-      0 2.6rem 6.5rem rgb(0 0 0 / 78%),
-      inset 0 2px 4px rgb(255 245 214 / 60%),
-      inset 0 -3px 6px rgb(34 21 4 / 85%);
+      0 24px 60px rgba(0, 0, 0, 0.88),
+      inset 0 2px 3px rgba(255, 236, 194, 0.52),
+      inset 0 -4px 8px rgba(20, 12, 3, 0.92);
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
   }
 
-  .chalk-frame__corner {
+  .board-frame__miter {
     position: absolute;
-    width: 2.2rem;
-    height: 2.2rem;
-    border: 2px solid rgb(255 239 194 / 55%);
+    width: 22px;
+    height: 22px;
+    border: 1.5px solid rgba(255, 233, 184, 0.42);
     pointer-events: none;
   }
-  .chalk-frame__corner--tl { top: 0.45rem; left: 0.45rem; border-right: 0; border-bottom: 0; border-top-left-radius: 1.2rem; }
-  .chalk-frame__corner--tr { top: 0.45rem; right: 0.45rem; border-left: 0; border-bottom: 0; border-top-right-radius: 1.2rem; }
-  .chalk-frame__corner--bl { bottom: 0.45rem; left: 0.45rem; border-right: 0; border-top: 0; border-bottom-left-radius: 1.2rem; }
-  .chalk-frame__corner--br { bottom: 0.45rem; right: 0.45rem; border-left: 0; border-top: 0; border-bottom-right-radius: 1.2rem; }
+  .board-frame__miter--tl { top: 5px; left: 5px; border-right: 0; border-bottom: 0; border-top-left-radius: 9px; }
+  .board-frame__miter--tr { top: 5px; right: 5px; border-left: 0; border-bottom: 0; border-top-right-radius: 9px; }
+  .board-frame__miter--bl { bottom: 5px; left: 5px; border-right: 0; border-top: 0; border-bottom-left-radius: 9px; }
+  .board-frame__miter--br { bottom: 5px; right: 5px; border-left: 0; border-top: 0; border-bottom-right-radius: 9px; }
 
-  /* SUPERFICIE DE LA PIZARRA */
-  .chalk-slate {
+  /* SUPERFICIE MINERAL DE PIZARRA (#131816) CON HUELLAS DE BORRADOR Y POLVO DE TIZA */
+  .chalkboard-surface {
     position: relative;
-    padding: clamp(1.4rem, 3vw, 2.6rem);
-    border: 3px solid rgb(45 31 9 / 90%);
-    border-radius: 1.15rem;
-    background:
-      radial-gradient(circle at 22% 18%, rgb(44 170 255 / 13%), transparent 48%),
-      radial-gradient(circle at 78% 30%, rgb(255 255 255 / 6%), transparent 46%),
-      radial-gradient(circle at 45% 75%, rgb(0 217 164 / 9%), transparent 52%),
-      linear-gradient(168deg, #09101f 0%, #0c172c 42%, #070e1c 75%, #060b16 100%);
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: clamp(10px, 1.3dvh, 18px) clamp(14px, 1.8vw, 28px) clamp(22px, 2.6dvh, 32px);
+    border: 3px solid #2b1b09;
+    border-radius: 8px;
+    background-color: #131816;
+    background-image:
+      radial-gradient(ellipse 52% 38% at 24% 26%, rgba(245, 242, 232, 0.065) 0%, transparent 70%),
+      radial-gradient(ellipse 46% 34% at 76% 68%, rgba(245, 242, 232, 0.055) 0%, transparent 72%),
+      radial-gradient(ellipse 35% 24% at 50% 18%, rgba(243, 229, 171, 0.045) 0%, transparent 65%),
+      repeating-linear-gradient(
+        -26deg,
+        rgba(255, 255, 255, 0.013) 0px,
+        rgba(255, 255, 255, 0.013) 52px,
+        transparent 52px,
+        transparent 118px
+      ),
+      radial-gradient(circle at 50% 50%, transparent 58%, rgba(4, 6, 5, 0.72) 100%);
     box-shadow:
-      inset 0 0 4.5rem rgb(0 0 0 / 85%),
-      inset 0 0 0 1px rgb(255 224 158 / 22%);
+      inset 0 0 44px rgba(0, 0, 0, 0.88),
+      inset 0 0 0 1px rgba(243, 229, 171, 0.16);
     overflow: hidden;
-  }
-
-  .chalk-slate__dust {
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    opacity: 0.24;
-    background-image:
-      radial-gradient(rgb(255 255 255 / 35%) 1px, transparent 0),
-      radial-gradient(rgb(138 214 255 / 28%) 1px, transparent 0);
-    background-size: 34px 34px, 52px 52px;
-    background-position: 0 0, 17px 21px;
-  }
-
-  .chalk-slate__grid {
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    background-image:
-      linear-gradient(to right, rgb(255 255 255 / 2.5%) 1px, transparent 1px),
-      linear-gradient(to bottom, rgb(255 255 255 / 2.5%) 1px, transparent 1px);
-    background-size: 64px 64px;
   }
 
   .chalk-freehand {
     position: absolute;
     inset: 0;
-    z-index: 15;
+    z-index: 18;
     width: 100%;
     height: 100%;
     pointer-events: none;
@@ -1201,593 +1443,1167 @@ const campusLoginUrl = graduation.program === "codeup" ? "/codeup/acceso/" : "/a
     cursor: crosshair;
   }
 
-  /* PUNTERO DE TIZA LUMINOSA EN VIVO */
-  .chalk-pen {
+  /* TIZA FÍSICA QUE SE MUEVE MIENTRAS TRAZA EN VIVO */
+  .chalk-hand-stick {
     position: absolute;
     top: 0;
     left: 0;
-    z-index: 30;
+    z-index: 35;
     display: inline-flex;
     align-items: center;
     pointer-events: none;
-    transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+    transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
-  .chalk-pen__tip {
-    width: 0.9rem;
-    height: 0.9rem;
+  .chalk-hand-stick__tip {
+    width: 8px;
+    height: 8px;
     border-radius: 50%;
-    background: #fff;
-    box-shadow:
-      0 0 1rem #fff,
-      0 0 2rem var(--accent),
-      0 0 3rem #7fffdc;
+    background: #faf6ee;
+    box-shadow: 0 0 10px #faf6ee, 0 0 18px #f3e5ab;
   }
 
-  .chalk-pen__body {
-    margin-left: 0.35rem;
-    padding: 0.22rem 0.6rem;
-    border: 1px solid rgb(255 255 255 / 45%);
-    border-radius: 999px;
-    color: #061326;
-    background: linear-gradient(90deg, #fff, #9ad8ff);
-    font: 800 0.58rem/1 Menlo, Monaco, Consolas, monospace;
-    letter-spacing: 0.08em;
-    transform: rotate(-14deg);
+  .chalk-hand-stick__chalk {
+    width: 24px;
+    height: 8px;
+    margin-left: -2px;
+    border-radius: 2px 0 0 2px;
+    background: linear-gradient(180deg, #ffffff, #e2dcd0);
+    transform: rotate(-22deg);
+    transform-origin: left center;
   }
 
-  /* CABECERA CALIGRÁFICA DE LA PIZARRA */
-  .chalk-header {
+  .chalk-hand-stick__holder {
+    width: 34px;
+    height: 10px;
+    margin-left: -4px;
+    border-radius: 0 4px 4px 0;
+    background: linear-gradient(180deg, #d4af6a, #7d5923);
+    transform: rotate(-22deg);
+    transform-origin: left center;
+    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.55);
+  }
+
+  .chalk-hand-stick__dust i {
+    position: absolute;
+    left: 2px;
+    top: 4px;
+    width: 3px;
+    height: 3px;
+    border-radius: 50%;
+    background: rgba(250, 246, 238, 0.8);
+    animation: chalk-dust-fall 0.55s infinite ease-out;
+  }
+  .chalk-hand-stick__dust i:nth-child(2) { left: 7px; animation-delay: 0.15s; }
+  .chalk-hand-stick__dust i:nth-child(3) { left: -3px; animation-delay: 0.3s; }
+
+  @keyframes chalk-dust-fall {
+    from { transform: translateY(0) scale(1); opacity: 0.9; }
+    to { transform: translateY(15px) scale(0.2); opacity: 0; }
+  }
+
+  /* ZONA 1: CABECERA CALIGRÁFICA COMPACTA (13% - 15% dvh) */
+  .board-header {
     position: relative;
-    z-index: 2;
-    display: flex;
-    flex-wrap: wrap;
+    z-index: 4;
+    display: grid;
+    grid-template-columns: 205px minmax(0, 1fr) 215px;
     align-items: center;
-    justify-content: space-between;
-    gap: 1.5rem;
-    padding-bottom: 1.4rem;
-    margin-bottom: 1.2rem;
-    border-bottom: 1.5px dashed rgb(255 255 255 / 18%);
+    gap: 0.75rem;
+    padding-bottom: clamp(4px, 0.8dvh, 10px);
+    flex-shrink: 0;
   }
 
-  .chalk-header__art {
+  @media (max-width: 1023px) {
+    .board-header {
+      grid-template-columns: 1fr;
+      text-align: center;
+      justify-items: center;
+    }
+  }
+
+  .board-seal-link,
+  .board-chalk-date {
     position: relative;
-    max-width: 46rem;
+    display: grid;
+    place-items: center;
+    padding: 0.45rem 0.85rem;
+    text-align: center;
+    text-decoration: none;
+    color: #faf6ee;
+    transform: rotate(-2deg);
+    transition: transform 0.2s ease;
   }
 
-  .chalk-header__arc-svg {
-    width: min(100%, 38rem);
-    height: 4.5rem;
-    margin-bottom: -1.1rem;
+  .board-seal-link:hover {
+    transform: rotate(0deg) scale(1.03);
+  }
+
+  .board-chalk-date {
+    transform: rotate(1.8deg);
+  }
+
+  .board-seal-svg,
+  .board-date-svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    filter: url(#chalk-stroke-filter);
+  }
+
+  .board-seal-copy,
+  .board-date-copy {
+    display: grid;
+    gap: 1px;
+  }
+
+  .board-seal-copy small,
+  .board-date-copy small {
+    color: #f3e5ab;
+    font-family: "Kalam", cursive;
+    font-size: 0.68rem;
+    letter-spacing: 0.05em;
+  }
+
+  .board-seal-copy strong,
+  .board-date-copy strong {
+    font-family: "Caveat", cursive;
+    font-size: 1.18rem;
+    line-height: 1.05;
+    color: #faf6ee;
+  }
+
+  .board-header__center {
+    position: relative;
+    display: grid;
+    justify-items: center;
+    text-align: center;
+  }
+
+  .board-header__arc {
+    width: min(100%, 34rem);
+    height: clamp(1.8rem, 3.6dvh, 2.7rem);
+    margin-bottom: -0.55rem;
     overflow: visible;
+    filter: url(#chalk-stroke-filter);
   }
 
   .chalk-header-stroke {
     stroke-dasharray: 1;
     stroke-dashoffset: 1;
-    transition: stroke-dashoffset 0.9s cubic-bezier(0.22, 1, 0.36, 1);
+    transition: stroke-dashoffset 0.85s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
-  .chalk-header.is-drawn .chalk-header-stroke {
+  .board-header.is-drawn .chalk-header-stroke {
     stroke-dashoffset: 0;
   }
 
-  .chalk-header__eyebrow {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem;
+  .board-header__title {
     margin: 0;
-    color: #84d8ff;
-    font: 800 0.72rem/1.2 Menlo, Monaco, Consolas, monospace;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-  }
-
-  .chalk-header__script {
-    margin: 0.2rem 0 0.3rem;
     font-family: "Caveat", "Kalam", cursive;
-    font-size: clamp(2.8rem, 6vw, 4.9rem);
+    font-size: clamp(2.1rem, 4.1dvh, 3.15rem);
     font-weight: 700;
-    line-height: 0.96;
-    color: #fff;
-    text-shadow:
-      0 2px 0 rgb(255 255 255 / 25%),
-      0 0 1.6rem rgb(87 187 255 / 32%);
-    transform: rotate(-1.5deg);
+    line-height: 0.94;
+    color: #faf6ee;
+    text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+    transform: rotate(-1.1deg);
   }
 
-  .chalk-header__sub {
-    margin: 0;
-    color: rgb(228 242 255 / 84%);
+  .board-header__subtitle {
+    margin: 0.15rem 0 0;
     font-family: "Kalam", cursive;
-    font-size: clamp(0.98rem, 1.8vw, 1.18rem);
-    line-height: 1.45;
+    font-size: clamp(0.76rem, 1.38dvh, 0.94rem);
+    color: rgba(243, 229, 171, 0.88);
+    line-height: 1.25;
   }
 
-  .chalk-header__seal {
+  /* ZONA 2: COLLAGE ASIMÉTRICO 5x2 QUE ENTRA COMPLETO EN 100dvh */
+  .board-collage {
     position: relative;
+    z-index: 4;
+    flex: 1;
     display: grid;
-    place-items: center;
-    padding: 0.85rem 1.4rem;
-    text-align: center;
-    transform: rotate(2.5deg);
-  }
-
-  .chalk-seal-svg {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-  }
-
-  .chalk-header__seal-copy {
-    display: grid;
-    gap: 0.15rem;
-  }
-
-  .chalk-header__seal-copy small {
-    color: #ffd584;
-    font: 800 0.62rem/1 Menlo, Monaco, Consolas, monospace;
-    letter-spacing: 0.16em;
-  }
-
-  .chalk-header__seal-copy strong {
-    font-family: "Caveat", cursive;
-    font-size: 1.9rem;
-    line-height: 1;
-    color: #fff;
-  }
-
-  .chalk-header__seal-copy span {
-    color: #7fffdc;
-    font: 700 0.68rem/1.2 Menlo, Monaco, Consolas, monospace;
-  }
-
-  /* BARRA DE ESTADO DEL TRAZO EN VIVO */
-  .chalk-status-bar {
-    position: relative;
-    z-index: 2;
-    display: flex;
-    flex-wrap: wrap;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+    gap: clamp(8px, 1.3dvh, 16px) clamp(10px, 1.4vw, 22px);
     align-items: center;
-    justify-content: space-between;
-    gap: 1rem;
-    padding: 0.65rem 1rem;
-    margin-bottom: 1.8rem;
-    border: 1px solid rgb(255 255 255 / 12%);
-    border-radius: 0.9rem;
-    background: rgb(4 10 24 / 72%);
-    font-size: 0.82rem;
+    justify-items: center;
+    padding: clamp(2px, 0.5dvh, 8px) clamp(4px, 0.6vw, 12px);
+    min-height: 0;
   }
 
-  .chalk-status-bar__info {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.55rem;
-    color: #d7eeff;
-  }
-
-  .chalk-status-bar__dot {
-    width: 0.55rem;
-    height: 0.55rem;
-    border-radius: 50%;
-    background: #00d9a4;
-    box-shadow: 0 0 0.7rem #00d9a4;
-  }
-
-  .chalk-status-bar__track {
-    width: min(100%, 16rem);
-    height: 6px;
-    overflow: hidden;
-    border-radius: 999px;
-    background: rgb(255 255 255 / 12%);
-  }
-
-  .chalk-status-bar__track i {
-    display: block;
-    height: 100%;
-    border-radius: inherit;
-    background: linear-gradient(90deg, #2caaff, #00d9a4, #ffd584);
-    transition: width 0.28s ease;
-  }
-
-  /* CUADRÍCULA ADAPTATIVA DE LA PIZARRA: ENTRA TODO LO QUE COLOQUEN LOS ALUMNOS */
-  .chalk-board-grid {
-    position: relative;
-    z-index: 2;
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 15.8rem), 1fr));
-    gap: 2rem 1.5rem;
-    align-items: start;
-  }
-
-  @media (min-width: 1360px) {
-    .chalk-board-grid {
-      grid-template-columns: repeat(5, minmax(0, 1fr));
+  @media (max-width: 1023px) {
+    .board-collage {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-rows: auto;
+      gap: 1.5rem 1rem;
+      padding: 1rem 0.25rem;
     }
   }
 
-  /* TARJETA POLAROID + MARCO DE TIZA + MENSAJE MANUSCRITO */
-  .chalk-card {
+  @media (max-width: 640px) {
+    .board-collage {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  /* NODO DE CADA CAMPER: POLAROID FÍSICA + MARCO DE TIZA + TEXTO ESCRITO EN LA PIZARRA */
+  .camper-node {
     position: relative;
+    width: min(100%, clamp(150px, 15.6vw, 218px));
     display: flex;
     flex-direction: column;
-    gap: 0.75rem;
-    opacity: 0.14;
-    filter: grayscale(0.5);
-    transform: translate3d(var(--dx, 0px), calc(var(--dy, 0px) + 12px), 0) rotate(var(--card-tilt, -2deg)) scale(0.96);
+    align-items: center;
+    gap: clamp(4px, 0.65dvh, 8px);
+    opacity: 0.12;
+    transform: translate3d(
+        calc(var(--ox, 0px) + var(--dx, 0px)),
+        calc(var(--oy, 0px) + var(--dy, 0px) + 10px),
+        0
+      )
+      rotate(var(--card-tilt, -2deg))
+      scale(0.95);
     transition:
-      opacity 0.45s ease,
-      transform 0.45s cubic-bezier(0.22, 1, 0.36, 1),
-      filter 0.45s ease;
+      opacity 0.42s ease,
+      transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
-  .chalk-card.is-visible {
+  .camper-node.is-visible {
     opacity: 1;
-    filter: none;
-    transform: translate3d(var(--dx, 0px), var(--dy, 0px), 0) rotate(var(--card-tilt, -2deg)) scale(1);
+    transform: translate3d(
+        calc(var(--ox, 0px) + var(--dx, 0px)),
+        calc(var(--oy, 0px) + var(--dy, 0px)),
+        0
+      )
+      rotate(var(--card-tilt, -2deg))
+      scale(1);
   }
 
-  .chalk-card:hover,
-  .chalk-card.is-highlighted {
-    z-index: 12;
+  .camper-node:hover,
+  .camper-node.is-highlighted {
+    z-index: 22;
   }
 
-  .is-drag-mode .chalk-card {
+  .is-drag-mode .camper-node {
     cursor: grab;
   }
 
-  .chalk-card.is-dragging {
-    z-index: 25;
+  .camper-node.is-dragging {
+    z-index: 30;
     cursor: grabbing;
     transition: none;
   }
 
-  .chalk-card__tape {
+  .camper-node__photo-stage {
+    position: relative;
+    width: clamp(118px, 17.8dvh, 162px);
+    padding: 7px;
+    transform-style: preserve-3d;
+  }
+
+  /* MARCO EXTERIOR DIBUJADO EN TIZA SOBRE LA PIZARRA */
+  .camper-node__chalk-frame {
     position: absolute;
-    top: -0.45rem;
+    inset: -3px;
+    width: calc(100% + 6px);
+    height: calc(100% + 6px);
+    pointer-events: none;
+    overflow: visible;
+    filter: url(#chalk-stroke-filter);
+  }
+
+  .chalk-stroke {
+    stroke: rgba(250, 246, 238, 0.9);
+    stroke-width: 2.3;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    transition: stroke-dashoffset 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .camper-node.is-drawing .chalk-stroke,
+  .camper-node.is-drawn .chalk-stroke {
+    stroke-dashoffset: 0;
+  }
+
+  .camper-node--sello-puntos .chalk-stroke--outer {
+    stroke: #f3e5ab;
+    stroke-dasharray: 0.018 0.024;
+    stroke-width: 3.4;
+  }
+  .camper-node--sello-puntos .chalk-stroke--inner,
+  .camper-node--sello-puntos .chalk-stroke--corners {
+    opacity: 0;
+  }
+
+  .camper-node--doble-trazo .chalk-stroke--inner {
+    stroke: #9ad0ec;
+  }
+  .camper-node--doble-trazo .chalk-stroke--corners {
+    opacity: 0;
+  }
+
+  .camper-node--esquinas-tech .chalk-stroke--corners {
+    stroke: #f3e5ab;
+    stroke-width: 3.2;
+  }
+  .camper-node--esquinas-tech .chalk-stroke--inner {
+    opacity: 0.35;
+  }
+
+  .camper-node--polaroid .chalk-stroke--corners {
+    opacity: 0;
+  }
+
+  /* PAPEL POLAROID FÍSICO (#FAF6EE) */
+  .polaroid-paper {
+    position: relative;
+    padding: 6px 6px clamp(16px, 2.2dvh, 22px) 6px;
+    border-radius: 2px;
+    background: linear-gradient(165deg, #fcf9f2 0%, #faf6ee 55%, #ede4d3 100%);
+    box-shadow:
+      0 10px 22px -6px rgba(0, 0, 0, 0.82),
+      0 3px 6px -2px rgba(0, 0, 0, 0.68),
+      inset 0 0 0 1px rgba(255, 255, 255, 0.7);
+    cursor: pointer;
+    transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.28s ease;
+  }
+
+  .camper-node.is-tilting .polaroid-paper,
+  .camper-node:hover .polaroid-paper {
+    transform: perspective(700px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateY(-3px) scale(1.04);
+    box-shadow:
+      0 18px 32px -8px rgba(0, 0, 0, 0.9),
+      0 6px 12px -3px rgba(0, 0, 0, 0.75);
+  }
+
+  /* Cinta masking tape translúcida */
+  .polaroid-tape {
+    position: absolute;
+    top: -7px;
+    left: 50%;
     z-index: 6;
-    width: 3.1rem;
-    height: 0.95rem;
-    background: rgb(255 236 184 / 28%);
-    border: 1px solid rgb(255 255 255 / 24%);
-    box-shadow: 0 2px 6px rgb(0 0 0 / 35%);
+    width: 46px;
+    height: 13px;
+    transform: translateX(-50%) rotate(-2.5deg);
+    background: rgba(242, 232, 201, 0.74);
+    border-left: 1.5px dashed rgba(185, 170, 135, 0.55);
+    border-right: 1.5px dashed rgba(185, 170, 135, 0.55);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
     pointer-events: none;
   }
-  .chalk-card__tape--tl { left: 0.35rem; transform: rotate(-16deg); }
-  .chalk-card__tape--tr { right: 0.35rem; transform: rotate(15deg); }
 
-  .chalk-card__polaroid {
-    position: relative;
-    padding: 0.85rem 0.85rem 1rem;
-    border-radius: 0.7rem;
-    background: rgb(11 21 44 / 86%);
-    box-shadow: 0 1.2rem 2.6rem rgb(0 0 0 / 58%);
-    transform-style: preserve-3d;
-    transition: transform 0.22s ease, box-shadow 0.22s ease;
-  }
-
-  .chalk-card.is-tilting .chalk-card__polaroid {
-    transform: perspective(750px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) scale(1.03);
-    box-shadow: 0 1.8rem 3.6rem rgb(0 0 0 / 75%), 0 0 1.5rem color-mix(in srgb, var(--accent) 30%, transparent);
-  }
-
-  .chalk-card__sheen {
+  .polaroid-sheen {
     position: absolute;
     inset: 0;
-    z-index: 4;
-    border-radius: inherit;
+    z-index: 5;
     pointer-events: none;
     opacity: 0;
     background: radial-gradient(
       circle at var(--gx, 50%) var(--gy, 50%),
-      rgb(255 255 255 / 26%),
+      rgba(255, 255, 255, 0.32),
       transparent 55%
     );
     transition: opacity 0.2s;
   }
 
-  .chalk-card.is-tilting .chalk-card__sheen {
+  .camper-node.is-tilting .polaroid-sheen {
     opacity: 1;
   }
 
-  /* TRAZOS DE TIZA DEL MARCO SVG */
-  .chalk-card__frame-svg {
-    position: absolute;
-    inset: 0;
-    z-index: 3;
-    width: 100%;
-    height: 100%;
-    pointer-events: none;
-    overflow: visible;
-  }
-
-  .chalk-stroke {
-    stroke: rgba(248, 250, 252, 0.92);
-    stroke-width: 2.6;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-    stroke-dasharray: 1;
-    stroke-dashoffset: 1;
-    transition: stroke-dashoffset 0.75s cubic-bezier(0.22, 1, 0.36, 1);
-  }
-
-  .chalk-card.is-drawing .chalk-stroke,
-  .chalk-card.is-drawn .chalk-stroke {
-    stroke-dashoffset: 0;
-  }
-
-  .chalk-card--sello-puntos .chalk-stroke--outer {
-    stroke: #7fffdc;
-    stroke-dasharray: 0.02 0.025;
-    stroke-width: 3.5;
-  }
-
-  .chalk-card--doble-trazo .chalk-stroke--inner {
-    stroke: #84d8ff;
-  }
-
-  .chalk-card--esquinas-tech .chalk-stroke--corners {
-    stroke: #ffd584;
-    stroke-width: 3.4;
-  }
-
-  /* FOTOGRAFÍA CON REVELADO DE BOCETO DE TIZA A FOTO REAL */
-  .chalk-card__photo-wrap {
+  .polaroid-photo {
     position: relative;
-    aspect-ratio: 1;
+    aspect-ratio: 1 / 0.92;
     overflow: hidden;
-    border-radius: 0.42rem;
-    background: #050b18;
-    cursor: pointer;
+    border-radius: 1px;
+    background: #141917;
   }
 
-  .chalk-card__img-real,
-  .chalk-card__img-sketch {
+  .polaroid-photo__real,
+  .polaroid-photo__sketch {
     width: 100%;
     height: 100%;
     object-fit: cover;
     display: block;
   }
 
-  .chalk-card__img-real {
+  .polaroid-photo__real {
     opacity: 0;
     transform: scale(1.04);
-    transition: opacity 0.55s ease, transform 0.65s ease;
+    filter: contrast(1.03) saturate(1.02);
+    transition: opacity 0.5s ease, transform 0.6s ease;
   }
 
-  .chalk-card.is-drawn .chalk-card__img-real {
+  .camper-node.is-drawn .polaroid-photo__real {
     opacity: 1;
     transform: scale(1);
   }
 
-  .chalk-card__img-sketch {
+  .polaroid-photo__sketch {
     position: absolute;
     inset: 0;
-    filter: grayscale(1) contrast(2.3) invert(0.12) sepia(1) hue-rotate(165deg) saturate(3.2);
+    filter: url(#chalk-photo-sketch);
     mix-blend-mode: screen;
     opacity: 0;
-    transition: opacity 0.45s ease;
+    transition: opacity 0.4s ease;
   }
 
-  .chalk-card.is-drawing .chalk-card__img-sketch {
-    opacity: 0.92;
+  .camper-node.is-drawing .polaroid-photo__sketch {
+    opacity: 0.9;
   }
 
-  .chalk-card.is-drawn .chalk-card__img-sketch {
+  .camper-node.is-drawn .polaroid-photo__sketch {
     opacity: 0;
   }
 
-  .chalk-card__hatch-svg {
+  .polaroid-photo__hatch {
     position: absolute;
     inset: 0;
     width: 100%;
     height: 100%;
     pointer-events: none;
     opacity: 0;
-    transition: opacity 0.35s;
+    transition: opacity 0.3s;
   }
 
-  .chalk-card.is-drawing .chalk-card__hatch-svg {
-    opacity: 0.65;
+  .camper-node.is-drawing .polaroid-photo__hatch {
+    opacity: 0.7;
   }
 
   .chalk-stroke--hatch {
-    stroke: #7fffdc;
+    stroke: #faf6ee;
     stroke-width: 2.2;
   }
 
-  .chalk-card__number {
+  .polaroid-redraw-btn {
     position: absolute;
-    top: 0.5rem;
-    left: 0.5rem;
-    z-index: 4;
-    padding: 0.2rem 0.5rem;
+    right: 4px;
+    bottom: 4px;
+    z-index: 6;
+    padding: 3px 8px;
+    border: 1px solid rgba(250, 246, 238, 0.45);
     border-radius: 999px;
-    color: #fff;
-    background: rgb(4 11 28 / 78%);
-    font: 800 0.64rem/1 Menlo, Monaco, Consolas, monospace;
-  }
-
-  .chalk-card__redraw-btn {
-    position: absolute;
-    right: 0.5rem;
-    bottom: 0.5rem;
-    z-index: 5;
-    padding: 0.26rem 0.58rem;
-    border: 1px solid rgb(255 255 255 / 30%);
-    border-radius: 999px;
-    color: #fff;
-    background: rgb(5 14 34 / 82%);
-    font: 700 0.66rem/1 system-ui, sans-serif;
+    color: #faf6ee;
+    background: rgba(19, 24, 22, 0.86);
+    font: 600 0.6rem/1.1 ui-sans-serif, system-ui, sans-serif;
     cursor: pointer;
     opacity: 0;
-    transform: translateY(4px);
-    transition: opacity 0.2s, transform 0.2s, background 0.2s;
+    transform: translateY(3px);
+    transition: opacity 0.18s, transform 0.18s;
   }
 
-  .chalk-card:hover .chalk-card__redraw-btn {
+  .camper-node:hover .polaroid-redraw-btn {
     opacity: 1;
     transform: translateY(0);
   }
 
-  .chalk-card__redraw-btn:hover {
-    background: var(--accent);
-    color: #03131f;
-  }
-
-  /* ETIQUETA Y DOODLE BAJO LA FOTO */
-  .chalk-card__caption {
+  .polaroid-caption {
     display: grid;
-    gap: 0.14rem;
-    margin-top: 0.65rem;
+    gap: 0;
+    margin-top: 4px;
+    text-align: center;
   }
 
-  .chalk-card__tag-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.4rem;
-  }
-
-  .chalk-card__tagline {
-    font-family: "Caveat", "Kalam", cursive;
-    font-size: 1.32rem;
+  .polaroid-caption__name {
+    color: #1e2326;
+    font-family: "Caveat", cursive;
+    font-size: clamp(0.96rem, 1.65dvh, 1.16rem);
     font-weight: 700;
-    line-height: 1.05;
-    color: #ffd584;
+    line-height: 0.98;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
-  .chalk-card__doodle-svg {
-    width: 1.95rem;
-    height: 1.95rem;
-    flex: none;
+  .polaroid-caption__role {
+    color: #54595d;
+    font-size: clamp(0.54rem, 0.88dvh, 0.62rem);
+    font-weight: 600;
+    line-height: 1.15;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
-  .chalk-card__doodle-svg :global(.chalk-stroke) {
-    stroke: #7fffdc;
+  /* Doodle en tiza junto a la esquina de la Polaroid */
+  .camper-node__doodle {
+    position: absolute;
+    top: -10px;
+    right: -18px;
+    z-index: 7;
+    width: clamp(22px, 3.1dvh, 30px);
+    height: clamp(22px, 3.1dvh, 30px);
+    pointer-events: none;
+    filter: url(#chalk-stroke-filter);
+  }
+
+  .camper-node__doodle :global(.chalk-stroke) {
+    stroke: #f3e5ab;
     stroke-width: 2.3;
   }
 
-  .chalk-card__name {
-    font-size: 0.98rem;
-    color: #fff;
-    letter-spacing: -0.01em;
-  }
-
-  .chalk-card__role {
-    color: #84d8ff;
-    font-size: 0.72rem;
-    font-weight: 600;
-  }
-
-  /* NOTA MANUSCRITA EN TIZA SOBRE LA PIZARRA */
-  .chalk-card__note {
+  /* DEDICATORIA ESCRITA DIRECTAMENTE EN TIZA SOBRE LA PIZARRA (CERO CAJA AZUL / CERO BORDER-LEFT) */
+  .camper-node__chalk-writing {
     position: relative;
-    padding: 0.45rem 0.65rem 0.5rem 0.8rem;
-    border-left: 2px dashed rgb(255 255 255 / 26%);
+    width: 100%;
+    display: grid;
+    gap: 1px;
+    text-align: center;
+    padding: 0 2px;
   }
 
-  .chalk-card__arrow-svg {
-    width: 2.6rem;
-    height: 1.25rem;
-    margin-top: -0.55rem;
-    margin-bottom: 0.1rem;
+  .camper-node__tag-line {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+  }
+
+  .camper-node__arrow {
+    width: 22px;
+    height: 14px;
+    margin-top: -6px;
+    flex: none;
+    filter: url(#chalk-stroke-filter);
   }
 
   .chalk-stroke--arrow {
-    stroke: #84d8ff;
+    stroke: #f3e5ab;
     stroke-width: 2.2;
   }
 
-  .chalk-card__message {
+  .camper-node__tagline {
+    font-family: "Caveat", cursive;
+    font-size: clamp(0.95rem, 1.62dvh, 1.18rem);
+    font-weight: 700;
+    line-height: 1;
+    color: #f3e5ab;
+  }
+
+  .camper-node__message {
     margin: 0;
     font-family: "Kalam", "Caveat", cursive;
-    font-size: 0.9rem;
-    line-height: 1.48;
-    color: rgb(244 250 255 / 93%);
+    font-size: clamp(0.64rem, 1.12dvh, 0.77rem);
+    line-height: 1.28;
+    color: rgba(250, 246, 238, 0.92);
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
   }
 
-  .chalk-card__cursor {
-    color: #7fffdc;
-    font-weight: 800;
-    animation: chalk-blink 0.65s infinite;
+  .camper-node__cursor {
+    color: #f3e5ab;
+    font-weight: 700;
   }
 
-  @keyframes chalk-blink {
-    50% { opacity: 0; }
+  /* REPISA / BANDEJA INFERIOR FÍSICA DE LA PIZARRA */
+  .chalk-ledge {
+    position: absolute;
+    left: 50%;
+    bottom: 0;
+    z-index: 6;
+    transform: translateX(-50%);
+    width: min(88%, 46rem);
+    padding: 4px 18px 3px;
+    border-radius: 8px 8px 0 0;
+    background: linear-gradient(180deg, #5e401b 0%, #38240c 100%);
+    box-shadow:
+      0 -3px 10px rgba(0, 0, 0, 0.65),
+      inset 0 1px 1px rgba(255, 230, 178, 0.38);
   }
 
-  /* PIE Y BANDEJA DE TIZA */
-  .chalk-footer {
-    position: relative;
-    z-index: 2;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 1rem;
-    margin-top: 2.6rem;
-    padding-top: 1.2rem;
-    border-top: 1px dashed rgb(255 255 255 / 16%);
-    color: rgb(214 235 255 / 70%);
-    font-size: 0.78rem;
-  }
-
-  .chalk-footer__brand {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.55rem;
-    font: 800 0.7rem/1 Menlo, Monaco, Consolas, monospace;
-    letter-spacing: 0.1em;
-    color: #9ad8ff;
-  }
-
-  .chalk-footer__orb {
-    width: 0.55rem;
-    height: 0.55rem;
-    border-radius: 50%;
-    background: var(--accent);
-    box-shadow: 0 0 0.6rem var(--accent);
-  }
-
-  .chalk-footer__legend {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.6rem;
-  }
-
-  .chalk-tray {
+  .chalk-ledge__groove {
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 1.2rem;
-    padding: 0.55rem 1rem 0.15rem;
+    gap: 1.1rem;
   }
 
-  .chalk-tray__chalk {
-    width: 3.4rem;
-    height: 0.52rem;
+  .chalk-piece {
+    width: 36px;
+    height: 6px;
+    border-radius: 3px;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.65);
+  }
+  .chalk-piece--white { background: linear-gradient(90deg, #faf6ee, #d6d0c4); }
+  .chalk-piece--cream { background: linear-gradient(90deg, #f3e5ab, #cbb66b); }
+  .chalk-piece--sky { background: linear-gradient(90deg, #9ad0ec, #5ca3c7); }
+  .chalk-piece--mint { background: linear-gradient(90deg, #a8e6cf, #5eb596); }
+  .chalk-piece--coral { background: linear-gradient(90deg, #f29f8f, #c96e5d); }
+
+  .chalk-eraser-block {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 1px 12px 2px;
+    border-radius: 3px;
+    background: linear-gradient(180deg, #3b2813, #1f1408);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.75);
+  }
+  .chalk-eraser-block__felt {
+    display: block;
+    width: 100%;
+    height: 3px;
+    background: #525956;
+    border-radius: 2px;
+  }
+  .chalk-eraser-block b {
+    font-size: 0.48rem;
+    letter-spacing: 0.16em;
+    color: #d8c39a;
+  }
+
+  /* BOTÓN FLOTANTE ÚNICO (FAB) Y MENÚ EN MADERA Y LATÓN */
+  .fab-cluster {
+    position: fixed;
+    right: clamp(16px, 2vw, 26px);
+    bottom: clamp(16px, 2.2dvh, 26px);
+    z-index: 60;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 10px;
+  }
+
+  .fab-trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 48px;
+    padding: 0 18px 0 15px;
+    border: 1.5px solid rgba(214, 184, 124, 0.55);
     border-radius: 999px;
-    box-shadow: 0 2px 5px rgb(0 0 0 / 55%);
+    color: #faf6ee;
+    background: linear-gradient(145deg, rgba(24, 30, 27, 0.96), rgba(14, 18, 16, 0.96));
+    box-shadow:
+      0 14px 32px rgba(0, 0, 0, 0.78),
+      inset 0 1px 0 rgba(255, 244, 214, 0.25);
+    font: 700 0.82rem/1 ui-sans-serif, system-ui, sans-serif;
+    letter-spacing: 0.02em;
+    cursor: pointer;
+    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s;
   }
-  .chalk-tray__chalk--white { background: linear-gradient(90deg, #fff, #cbd5e1); }
-  .chalk-tray__chalk--cyan { background: linear-gradient(90deg, #57bbff, #0284c7); }
-  .chalk-tray__chalk--mint { background: linear-gradient(90deg, #7fffdc, #059669); }
-  .chalk-tray__chalk--gold { background: linear-gradient(90deg, #ffe094, #d97706); }
 
-  .chalk-tray__eraser {
-    padding: 0.25rem 0.9rem;
-    border-radius: 0.4rem;
-    color: #d8c49e;
-    background: linear-gradient(180deg, #2d2417, #17120b);
-    border-top: 3px solid #64748b;
-    font: 800 0.58rem/1 Menlo, Monaco, Consolas, monospace;
+  .fab-trigger:hover {
+    transform: translateY(-2px);
+    border-color: #f3e5ab;
+  }
+
+  .fab-trigger__icon-close {
+    display: none;
+  }
+  .fab-cluster.is-open .fab-trigger__icon-open {
+    display: none;
+  }
+  .fab-cluster.is-open .fab-trigger__icon-close {
+    display: block;
+  }
+
+  .fab-menu {
+    width: min(calc(100vw - 32px), 312px);
+    padding: 12px;
+    border: 1px solid rgba(214, 184, 124, 0.38);
+    border-radius: 16px;
+    background: rgba(18, 23, 21, 0.97);
+    backdrop-filter: blur(14px);
+    box-shadow: 0 24px 56px rgba(0, 0, 0, 0.85);
+    display: grid;
+    gap: 8px;
+  }
+
+  .fab-menu[hidden] {
+    display: none;
+  }
+
+  .fab-menu__header {
+    display: grid;
+    gap: 6px;
+    padding: 4px 6px 8px;
+    border-bottom: 1px dashed rgba(250, 246, 238, 0.14);
+  }
+  .fab-menu__header strong {
+    display: block;
+    font-size: 0.84rem;
+    color: #faf6ee;
+  }
+  .fab-menu__header small {
+    color: rgba(243, 229, 171, 0.78);
+    font-size: 0.72rem;
+  }
+  .fab-menu__progress {
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.1);
+    overflow: hidden;
+  }
+  .fab-menu__progress i {
+    display: block;
+    height: 100%;
+    background: #f3e5ab;
+    transition: width 0.25s ease;
+  }
+
+  .fab-menu__group {
+    display: grid;
+    gap: 6px;
+  }
+
+  .fab-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 9px 11px;
+    border: 1px solid rgba(250, 246, 238, 0.1);
+    border-radius: 11px;
+    color: #faf6ee;
+    background: rgba(255, 255, 255, 0.03);
+    font: 600 0.8rem/1.25 ui-sans-serif, system-ui, sans-serif;
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.18s, border-color 0.18s;
+  }
+
+  .fab-item:hover,
+  .fab-item.is-active {
+    border-color: rgba(243, 229, 171, 0.52);
+    background: rgba(243, 229, 171, 0.1);
+  }
+
+  .fab-item--primary {
+    border-color: rgba(243, 229, 171, 0.45);
+    color: #161b19;
+    background: #f3e5ab;
+    font-weight: 700;
+  }
+  .fab-item--primary:hover {
+    background: #faf6ee;
+  }
+
+  .fab-item__state {
+    margin-left: auto;
+    font-size: 0.68rem;
+    color: rgba(243, 229, 171, 0.75);
+  }
+
+  .fab-rhythm {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 8px;
+    border-radius: 9px;
+    background: rgba(0, 0, 0, 0.28);
+    font-size: 0.72rem;
+    color: rgba(250, 246, 238, 0.75);
+  }
+
+  .fab-rhythm__pills {
+    display: flex;
+    gap: 4px;
+  }
+
+  .fab-rhythm__pills button {
+    padding: 3px 8px;
+    border: 1px solid rgba(250, 246, 238, 0.16);
+    border-radius: 6px;
+    color: #faf6ee;
+    background: transparent;
+    font: 600 0.68rem/1.1 ui-sans-serif, system-ui, sans-serif;
+    cursor: pointer;
+  }
+
+  .fab-rhythm__pills button.is-active,
+  .fab-rhythm__pills button:hover {
+    border-color: #f3e5ab;
+    color: #161b19;
+    background: #f3e5ab;
+  }
+
+  .fab-chalk-tray {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 10px;
+    border-radius: 9px;
+    background: rgba(0, 0, 0, 0.28);
+  }
+
+  .fab-chalk-stick {
+    width: 24px;
+    height: 12px;
+    border: 1.5px solid rgba(255, 255, 255, 0.25);
+    border-radius: 3px;
+    background: var(--c);
+    cursor: pointer;
+    transition: transform 0.16s;
+  }
+  .fab-chalk-stick.is-active,
+  .fab-chalk-stick:hover {
+    transform: translateY(-2px) scale(1.1);
+    border-color: #fff;
+  }
+
+  .fab-chalk-clear,
+  .fab-sub-btn {
+    margin-left: auto;
+    padding: 4px 8px;
+    border: 1px solid rgba(243, 229, 171, 0.35);
+    border-radius: 7px;
+    color: #f3e5ab;
+    background: transparent;
+    font: 600 0.68rem/1 ui-sans-serif, system-ui, sans-serif;
+    cursor: pointer;
+  }
+
+  .fab-menu__divider {
+    height: 1px;
+    border-top: 1px dashed rgba(250, 246, 238, 0.15);
+    margin: 2px 0;
+  }
+
+  .fab-item--camper {
+    border-color: rgba(154, 208, 236, 0.38);
+    background: rgba(154, 208, 236, 0.08);
+  }
+  .fab-item--camper span {
+    display: grid;
+    gap: 2px;
+  }
+  .fab-item--camper strong {
+    font-size: 0.78rem;
+    color: #faf6ee;
+  }
+  .fab-item--camper small {
+    font-size: 0.68rem;
+    color: rgba(154, 208, 236, 0.85);
+  }
+
+  .fab-menu__footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 6px 2px;
+    font-size: 0.72rem;
+  }
+  .fab-menu__footer a {
+    color: rgba(243, 229, 171, 0.88);
+    text-decoration: none;
+  }
+  .fab-menu__footer a:hover {
+    text-decoration: underline;
+  }
+
+  /* DRAWER DEL APARTADO DE GRADUACIÓN DENTRO DEL USUARIO DEL CAMPER */
+  .camper-drawer-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 85;
+    display: flex;
+    justify-content: flex-end;
+    background: rgba(5, 8, 7, 0.76);
+    backdrop-filter: blur(8px);
+  }
+  .camper-drawer-backdrop[hidden] {
+    display: none;
+  }
+
+  .camper-drawer {
+    width: min(100vw, 480px);
+    height: 100dvh;
+    padding: 22px 24px;
+    border-left: 1px solid rgba(214, 184, 124, 0.35);
+    background: #141917;
+    color: #faf6ee;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    box-shadow: -20px 0 50px rgba(0, 0, 0, 0.8);
+  }
+
+  .camper-drawer__head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 12px;
+    border-bottom: 1px dashed rgba(250, 246, 238, 0.16);
+  }
+
+  .camper-drawer__kicker {
+    display: block;
+    color: #f3e5ab;
+    font-size: 0.65rem;
+    font-weight: 700;
     letter-spacing: 0.14em;
   }
 
-  /* MODAL SPOTLIGHT */
+  .camper-drawer__head h2 {
+    margin: 4px 0 0;
+    font-family: "Caveat", cursive;
+    font-size: 2rem;
+    line-height: 1;
+  }
+
+  .camper-drawer__close {
+    width: 34px;
+    height: 34px;
+    border: 1px solid rgba(250, 246, 238, 0.2);
+    border-radius: 50%;
+    color: #faf6ee;
+    background: transparent;
+    font-size: 1.2rem;
+    cursor: pointer;
+  }
+
+  .camper-drawer__body {
+    display: grid;
+    gap: 16px;
+  }
+
+  .camper-user-card {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px;
+    border: 1px solid rgba(243, 229, 171, 0.25);
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.03);
+  }
+
+  .camper-user-card__avatar {
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    overflow: hidden;
+    border: 2px solid #faf6ee;
+    background: #232b28;
+    display: grid;
+    place-items: center;
+    font-weight: 700;
+    flex: none;
+  }
+  .camper-user-card__avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .camper-user-card__info {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+    flex: 1;
+  }
+  .camper-user-card__info strong {
+    font-size: 0.92rem;
+  }
+  .camper-user-card__info small {
+    color: rgba(250, 246, 238, 0.65);
+    font-size: 0.74rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .camper-user-card__badge {
+    display: inline-block;
+    margin-top: 2px;
+    color: #f3e5ab;
+    font-size: 0.7rem;
+    font-weight: 600;
+  }
+  .camper-user-card__campus {
+    padding: 6px 10px;
+    border: 1px solid rgba(250, 246, 238, 0.2);
+    border-radius: 8px;
+    color: #faf6ee;
+    font-size: 0.74rem;
+    text-decoration: none;
+  }
+
+  .camper-grad-form {
+    display: grid;
+    gap: 12px;
+  }
+
+  .camper-grad-form__preview {
+    display: grid;
+    grid-template-columns: 128px minmax(0, 1fr);
+    gap: 14px;
+    align-items: center;
+    padding: 12px;
+    border: 1px solid rgba(250, 246, 238, 0.12);
+    border-radius: 12px;
+    background: rgba(0, 0, 0, 0.25);
+  }
+
+  .camper-grad-form__polaroid {
+    padding: 6px 6px 12px;
+    border-radius: 2px;
+    background: #faf6ee;
+    color: #1e2326;
+    text-align: center;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.6);
+    transform: rotate(-2deg);
+  }
+  .camper-grad-form__photo {
+    aspect-ratio: 1;
+    overflow: hidden;
+    background: #141917;
+    margin-bottom: 4px;
+  }
+  .camper-grad-form__photo img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .camper-grad-form__polaroid strong {
+    display: block;
+    font-family: "Caveat", cursive;
+    font-size: 1.05rem;
+    line-height: 1;
+  }
+  .camper-grad-form__polaroid small {
+    display: block;
+    font-size: 0.58rem;
+    color: #54595d;
+  }
+
+  .camper-upload-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 9px 12px;
+    border: 1px dashed #f3e5ab;
+    border-radius: 10px;
+    color: #f3e5ab;
+    background: rgba(243, 229, 171, 0.08);
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: center;
+  }
+  .camper-upload-btn input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .camper-grad-form__rule {
+    margin: 8px 0 0;
+    font-size: 0.74rem;
+    color: rgba(250, 246, 238, 0.72);
+    line-height: 1.4;
+  }
+
+  .camper-grad-form__grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .camper-field {
+    display: grid;
+    gap: 5px;
+    font-size: 0.75rem;
+    color: rgba(250, 246, 238, 0.85);
+  }
+  .camper-field input,
+  .camper-field textarea,
+  .camper-field select {
+    width: 100%;
+    padding: 9px 11px;
+    border: 1px solid rgba(250, 246, 238, 0.18);
+    border-radius: 9px;
+    color: #faf6ee;
+    background: rgba(0, 0, 0, 0.35);
+    font: inherit;
+    font-size: 0.84rem;
+    box-sizing: border-box;
+  }
+
+  .camper-submit-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    padding: 11px 16px;
+    border: 0;
+    border-radius: 10px;
+    color: #141917;
+    background: #f3e5ab;
+    font: 700 0.85rem/1.2 ui-sans-serif, system-ui, sans-serif;
+    text-decoration: none;
+    cursor: pointer;
+  }
+  .camper-submit-btn:hover {
+    background: #faf6ee;
+  }
+
+  .camper-grad-form__feedback {
+    margin: 0;
+    padding: 9px 12px;
+    border-radius: 9px;
+    font-size: 0.8rem;
+    font-weight: 600;
+  }
+  .camper-grad-form__feedback.is-ok {
+    border: 1px solid rgba(168, 230, 207, 0.5);
+    color: #a8e6cf;
+    background: rgba(168, 230, 207, 0.1);
+  }
+  .camper-grad-form__feedback.is-err {
+    border: 1px solid rgba(242, 159, 143, 0.5);
+    color: #f29f8f;
+    background: rgba(242, 159, 143, 0.1);
+  }
+
+  .camper-drawer__lead {
+    margin: 0;
+    font-size: 0.86rem;
+    line-height: 1.5;
+    color: rgba(250, 246, 238, 0.82);
+  }
+
+  .camper-login-form {
+    display: grid;
+    gap: 12px;
+  }
+
+  .camper-demo-picker {
+    display: grid;
+    gap: 8px;
+    padding-top: 12px;
+    border-top: 1px dashed rgba(250, 246, 238, 0.15);
+  }
+  .camper-demo-picker__title {
+    font-size: 0.72rem;
+    color: #f3e5ab;
+  }
+  .camper-demo-picker__list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .camper-demo-pill {
+    padding: 5px 9px;
+    border: 1px solid rgba(250, 246, 238, 0.18);
+    border-radius: 999px;
+    color: #faf6ee;
+    background: rgba(255, 255, 255, 0.04);
+    font-size: 0.7rem;
+    cursor: pointer;
+  }
+  .camper-demo-pill:hover {
+    border-color: #f3e5ab;
+    color: #f3e5ab;
+  }
+
+  /* MODAL SPOTLIGHT / CEREMONIA */
   .chalk-spotlight {
     position: fixed;
     inset: 0;
@@ -1795,10 +2611,9 @@ const campusLoginUrl = graduation.program === "codeup" ? "/codeup/acceso/" : "/a
     display: grid;
     place-items: center;
     padding: 1.25rem;
-    background: rgb(2 6 18 / 84%);
-    backdrop-filter: blur(12px);
+    background: rgba(6, 9, 8, 0.86);
+    backdrop-filter: blur(10px);
   }
-
   .chalk-spotlight[hidden] {
     display: none;
   }
@@ -1806,103 +2621,158 @@ const campusLoginUrl = graduation.program === "codeup" ? "/codeup/acceso/" : "/a
   .chalk-spotlight__card {
     position: relative;
     display: grid;
-    grid-template-columns: minmax(0, 22rem) minmax(0, 1fr);
-    gap: 1.8rem;
-    width: min(100%, 54rem);
-    padding: clamp(1.4rem, 3vw, 2.2rem);
-    border: 2px solid rgb(255 213 132 / 42%);
-    border-radius: 1.6rem;
-    background: linear-gradient(160deg, #091328, #060c1b);
-    box-shadow: 0 2.5rem 6rem rgb(0 0 0 / 80%);
+    grid-template-columns: 270px minmax(0, 1fr);
+    gap: 2rem;
+    width: min(100%, 50rem);
+    padding: clamp(1.5rem, 3vw, 2.3rem);
+    border: 2px solid rgba(214, 184, 124, 0.45);
+    border-radius: 16px;
+    background: #141917;
+    box-shadow: 0 30px 70px rgba(0, 0, 0, 0.88);
+    align-items: center;
   }
 
-  @media (max-width: 760px) {
+  @media (max-width: 720px) {
     .chalk-spotlight__card {
       grid-template-columns: 1fr;
+      justify-items: center;
     }
   }
 
   .chalk-spotlight__close {
     position: absolute;
-    top: 1rem;
-    right: 1rem;
-    width: 2.3rem;
-    height: 2.3rem;
-    border: 1px solid rgb(255 255 255 / 20%);
+    top: 14px;
+    right: 14px;
+    width: 36px;
+    height: 36px;
+    border: 1px solid rgba(250, 246, 238, 0.22);
     border-radius: 50%;
-    color: #fff;
-    background: rgb(15 28 60 / 80%);
-    font-size: 1.3rem;
+    color: #faf6ee;
+    background: transparent;
+    font-size: 1.25rem;
     cursor: pointer;
   }
 
-  .chalk-spotlight__media {
+  .chalk-spotlight__polaroid {
     position: relative;
-    padding: 0.8rem 0.8rem 1.2rem;
-    border: 2px solid #fff;
-    border-radius: 0.65rem;
-    background: #0e1c3a;
-    transform: rotate(-2deg);
-  }
-
-  .chalk-spotlight__media img {
     width: 100%;
-    aspect-ratio: 1;
-    object-fit: cover;
-    border-radius: 0.35rem;
-  }
-
-  .chalk-spotlight__tag {
-    display: block;
-    margin-top: 0.65rem;
+    max-width: 260px;
+    padding: 10px 10px 24px;
+    border-radius: 3px;
+    background: linear-gradient(165deg, #fcf9f2 0%, #faf6ee 55%, #ede4d3 100%);
+    color: #1e2326;
     text-align: center;
+    transform: rotate(-2deg);
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.78);
+  }
+  .chalk-spotlight__photo {
+    aspect-ratio: 1;
+    overflow: hidden;
+    background: #141917;
+    margin-bottom: 10px;
+  }
+  .chalk-spotlight__photo img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .chalk-spotlight__polaroid-name {
+    display: block;
     font-family: "Caveat", cursive;
     font-size: 1.65rem;
-    color: #ffd584;
+    line-height: 1;
+  }
+  .chalk-spotlight__polaroid-role {
+    display: block;
+    margin-top: 2px;
+    color: #54595d;
+    font-size: 0.76rem;
+    font-weight: 600;
   }
 
   .chalk-spotlight__body {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    gap: 0.65rem;
+    display: grid;
+    gap: 8px;
   }
-
   .chalk-spotlight__kicker {
     margin: 0;
-    color: #7fffdc;
-    font: 800 0.72rem/1 Menlo, Monaco, Consolas, monospace;
+    color: rgba(243, 229, 171, 0.75);
+    font-size: 0.72rem;
+    font-weight: 700;
     letter-spacing: 0.12em;
+    text-transform: uppercase;
   }
-
+  .chalk-spotlight__tag {
+    font-family: "Caveat", cursive;
+    font-size: 1.65rem;
+    color: #f3e5ab;
+    line-height: 1;
+  }
   .chalk-spotlight__body h2 {
     margin: 0;
-    font-size: clamp(1.8rem, 3.5vw, 2.6rem);
-    letter-spacing: -0.03em;
+    font-family: "Caveat", cursive;
+    font-size: clamp(2.1rem, 4vw, 3rem);
+    line-height: 0.95;
+    color: #faf6ee;
   }
-
-  .chalk-spotlight__role {
-    margin: 0;
-    color: #84d8ff;
-    font-weight: 700;
-  }
-
   .chalk-spotlight__body blockquote {
-    margin: 0.5rem 0;
-    padding: 1rem 1.2rem;
-    border-left: 3px dashed var(--accent);
-    border-radius: 0.75rem;
-    background: rgb(12 25 56 / 55%);
+    margin: 6px 0;
+    padding: 12px 0;
+    border-top: 1px dashed rgba(250, 246, 238, 0.2);
+    border-bottom: 1px dashed rgba(250, 246, 238, 0.2);
     font-family: "Kalam", cursive;
-    font-size: 1.12rem;
-    line-height: 1.6;
-    color: #f4f9ff;
+    font-size: 1.06rem;
+    line-height: 1.55;
+    color: #faf6ee;
   }
-
   .chalk-spotlight__actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.6rem;
-    margin-top: 0.6rem;
+    gap: 8px;
+    margin-top: 6px;
+  }
+
+  .spotlight-btn {
+    padding: 8px 14px;
+    border: 1px solid rgba(250, 246, 238, 0.22);
+    border-radius: 9px;
+    color: #faf6ee;
+    background: rgba(255, 255, 255, 0.05);
+    font: 600 0.8rem/1.2 ui-sans-serif, system-ui, sans-serif;
+    cursor: pointer;
+  }
+  .spotlight-btn--gold {
+    border-color: #f3e5ab;
+    color: #141917;
+    background: #f3e5ab;
+    font-weight: 700;
+  }
+
+  .board-empty {
+    margin: auto;
+    text-align: center;
+    max-width: 28rem;
+    display: grid;
+    gap: 10px;
+    justify-items: center;
+  }
+  .board-empty h2 {
+    margin: 0;
+    font-family: "Caveat", cursive;
+    font-size: 2.2rem;
+  }
+  .board-empty p {
+    margin: 0;
+    font-family: "Kalam", cursive;
+    color: rgba(250, 246, 238, 0.8);
+  }
+  .board-empty__btn {
+    padding: 10px 18px;
+    border: 0;
+    border-radius: 999px;
+    color: #141917;
+    background: #f3e5ab;
+    font-weight: 700;
+    cursor: pointer;
   }
 </style>

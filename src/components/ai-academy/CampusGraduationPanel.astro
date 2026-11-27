@@ -9,39 +9,40 @@ import {
 interface Props {
   graduations: CampusStudentGraduation[];
   studentName: string;
+  studentEmail?: string;
   program?: CampusProgram;
 }
 
-const { graduations = [], studentName, program = "codeup" } = Astro.props;
+const { graduations = [], studentName, studentEmail = "", program = "codeup" } = Astro.props;
 const submitEndpoint = program === "codeup" ? "/codeup/campus/graduacion/" : "/ai-academy/campus/graduacion/";
 
 const FRAME_STYLES = [
-  { value: "polaroid", label: "Polaroid de tiza", desc: "Doble trazo clásico" },
+  { value: "polaroid", label: "Polaroid clásica", desc: "Doble trazo en tiza" },
   { value: "doble-trazo", label: "Doble trazo libre", desc: "Contorno artesanal" },
   { value: "sello-puntos", label: "Postal punteada", desc: "Borde de puntos" },
-  { value: "esquinas-tech", label: "Esquinas Tech", desc: "Escuadras blueprint" },
+  { value: "esquinas-tech", label: "Esquinas en escuadra", desc: "Ángulos de taller" },
 ];
 
 const DOODLES = [
-  { value: "cohete", label: "🚀 Cohete" },
-  { value: "codigo", label: "💻 Código" },
-  { value: "terminal", label: "⌨️ Terminal" },
-  { value: "planeta", label: "🪐 Planeta" },
-  { value: "trofeo", label: "🏆 Trofeo" },
-  { value: "rayo", label: "⚡ Rayo" },
-  { value: "cafe", label: "☕ Café" },
-  { value: "corazon", label: "💙 Corazón" },
-  { value: "estrella", label: "✨ Estrella" },
-  { value: "brujula", label: "🧭 Brújula" },
+  { value: "cohete", label: "Cohete" },
+  { value: "codigo", label: "Código" },
+  { value: "terminal", label: "Terminal" },
+  { value: "planeta", label: "Planeta" },
+  { value: "trofeo", label: "Trofeo" },
+  { value: "rayo", label: "Rayo" },
+  { value: "cafe", label: "Taza de café" },
+  { value: "corazon", label: "Corazón" },
+  { value: "estrella", label: "Estrella" },
+  { value: "brujula", label: "Brújula" },
 ];
 ---
 
 {graduations.length === 0 ? (
   <div class="cx-glass grad-empty">
     <span class="grad-empty__icon" aria-hidden="true"><CampusIcon name="pizarra" size={28} /></span>
-    <h3>Aún no estás asignado a un bloque de graduación</h3>
-    <p>Cuando tu cohorte entre a etapa de graduación, aquí podrás subir tu fotografía y tu mensaje para dibujarse en vivo en la Pizarra Tecnológica de Campuslands.</p>
-    <a class="cx-btn cx-btn--ghost" href="/graduaciones/" target="_blank" rel="noopener">Explorar pizarras de graduación ↗</a>
+    <h3>Tu pizarra de graduación se habilitará al cierre de tu cohorte</h3>
+    <p>Cuando tu promoción entre en etapa de cierre, aquí podrás subir tu retrato y dejar escrita tu dedicatoria en la pizarra del campus.</p>
+    <a class="cx-btn cx-btn--ghost" href="/graduaciones/" target="_blank" rel="noopener">Ver pizarras de promociones anteriores</a>
   </div>
 ) : (
   <div class="grad-stack" data-grad-panel data-endpoint={submitEndpoint}>
@@ -55,13 +56,13 @@ const DOODLES = [
                 <span class="grad-card__code">{graduation.code}</span>
                 {graduation.cohortLabel && <span class="grad-card__chip">{graduation.cohortLabel}</span>}
                 <span class:list={["grad-card__chip", myEntry.isComplete ? "is-ok" : "is-warn"]} data-grad-status>
-                  {myEntry.isComplete ? "✓ Tu foto y mensaje ya están en la pizarra" : "Pendiente: sube tu foto y tu mensaje"}
+                  {myEntry.isComplete ? "Publicado en la pizarra" : "Pendiente de publicar"}
                 </span>
               </div>
               <h3>{graduation.title}</h3>
               <p>
-                Cada graduando tiene un lugar único en la pizarra <strong>“{graduation.boardTitle}”</strong> con
-                <strong> 1 fotografía</strong> y <strong>1 mensaje</strong> dibujados en vivo.
+                Apartado de graduación en tu cuenta de camper (<strong>{studentName}</strong>{studentEmail ? ` · ${studentEmail}` : ""}).
+                Sube tu retrato y escribe la dedicatoria que acompañará a tu promoción en <strong>“{graduation.boardTitle}”</strong>.
               </p>
             </div>
             <div class="grad-card__head-cta">
@@ -71,19 +72,18 @@ const DOODLES = [
                 target="_blank"
                 rel="noopener"
               >
-                Ver Pizarra Tecnológica en vivo ↗
+                Abrir pizarra de la promoción
               </a>
             </div>
           </header>
 
           <div class="grad-card__grid">
-            <!-- VISTA PREVIA EN VIVO ESTILO PIZARRA TECNOLÓGICA -->
+            <!-- VISTA PREVIA EN VIVO ESTILO POLAROID REAL SOBRE PIZARRA MINERAL -->
             <div class="grad-preview" data-grad-preview data-frame={myEntry.frameStyle || "polaroid"}>
               <div class="grad-preview__board">
-                <span class="grad-preview__kicker">VISTA PREVIA EN LA PIZARRA</span>
-                <div class="grad-polaroid" style={`--tilt: ${myEntry.tilt || -3}deg;`}>
-                  <span class="grad-polaroid__tape grad-polaroid__tape--tl" aria-hidden="true"></span>
-                  <span class="grad-polaroid__tape grad-polaroid__tape--tr" aria-hidden="true"></span>
+                <span class="grad-preview__kicker">TU LUGAR EN LA PIZARRA</span>
+                <div class="grad-polaroid" style={`--tilt: ${myEntry.tilt || -2.5}deg;`}>
+                  <span class="grad-polaroid__tape" aria-hidden="true"></span>
                   <div class="grad-polaroid__photo">
                     <img
                       src={initialPhoto || "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"}
@@ -93,22 +93,24 @@ const DOODLES = [
                     />
                     <div class="grad-polaroid__empty" data-preview-empty hidden={Boolean(initialPhoto)}>
                       <CampusIcon name="subir" size={26} />
-                      <span>Tu foto aparecerá aquí</span>
+                      <span>Tu retrato aparecerá aquí</span>
                     </div>
                   </div>
                   <div class="grad-polaroid__caption">
-                    <span class="grad-polaroid__tag" data-preview-tag>{myEntry.tagline || "Camper Graduado"}</span>
                     <strong class="grad-polaroid__name">{studentName}</strong>
                     <small class="grad-polaroid__role" data-preview-role>{myEntry.roleTitle || "Campuslands Guatemala"}</small>
                   </div>
                 </div>
-                <blockquote class="grad-preview__quote" data-preview-msg>
-                  “{myEntry.message || "Escribe tu mensaje y mira cómo se dibuja con tiza luminosa junto a tu fotografía."}”
-                </blockquote>
+                <div class="grad-preview__chalk-note">
+                  <span class="grad-preview__tag" data-preview-tag>{myEntry.tagline || "Primer despliegue en vivo"}</span>
+                  <p class="grad-preview__quote" data-preview-msg>
+                    “{myEntry.message || "Tu dedicatoria se escribirá aquí en tiza junto a tu fotografía."}”
+                  </p>
+                </div>
               </div>
             </div>
 
-            <!-- FORMULARIO 1 FOTO + 1 TEXTO -->
+            <!-- FORMULARIO 1 FOTO + 1 TEXTO DEL USUARIO CAMPER -->
             <form class="grad-form" data-grad-form>
               <input type="hidden" name="graduationId" value={graduation.id} />
 
@@ -124,34 +126,34 @@ const DOODLES = [
                   <span class="grad-drop__icon"><CampusIcon name="subir" size={20} /></span>
                   <span class="grad-drop__copy">
                     <strong data-photo-label>
-                      {myEntry.hasPhoto ? "Cambiar mi única fotografía de graduación" : "Subir mi fotografía de graduación (JPG, PNG o WebP)"}
+                      {myEntry.hasPhoto ? "Reemplazar mi fotografía de graduación" : "Seleccionar fotografía de graduación (JPG, PNG o WebP)"}
                     </strong>
-                    <small>Recuerda: cada alumno solo puede colocar 1 foto y 1 texto en la pizarra.</small>
+                    <small>Usa un retrato claro; cada integrante cuenta con un lugar para su fotografía y su dedicatoria.</small>
                   </span>
                 </label>
               </div>
 
               <div class="grad-form__row">
                 <label class="cx-field">
-                  <span>Frase corta en tiza bajo tu foto (máx. 48)</span>
+                  <span>Nota breve bajo tu fotografía (máx. 48 caracteres)</span>
                   <input
                     type="text"
                     name="tagline"
                     maxlength="48"
                     value={myEntry.tagline}
-                    placeholder="Ej. First Deploy Live! 🚀"
+                    placeholder="Ej. Primer sistema en producción"
                     disabled={!graduation.submissionsOpen}
                     data-input-tag
                   />
                 </label>
                 <label class="cx-field">
-                  <span>Tu especialidad o rol (máx. 70)</span>
+                  <span>Rol o especialidad (máx. 70 caracteres)</span>
                   <input
                     type="text"
                     name="roleTitle"
                     maxlength="70"
                     value={myEntry.roleTitle}
-                    placeholder="Ej. Fullstack Developer · CodeUp"
+                    placeholder="Ej. Desarrollador Fullstack · CodeUp"
                     disabled={!graduation.submissionsOpen}
                     data-input-role
                   />
@@ -159,13 +161,13 @@ const DOODLES = [
               </div>
 
               <label class="cx-field">
-                <span>Tu mensaje de graduación para la pizarra (máx. 260 caracteres)</span>
+                <span>Tu dedicatoria en la pizarra (máx. 260 caracteres)</span>
                 <textarea
                   name="message"
                   rows="3"
                   maxlength="260"
                   required
-                  placeholder="Comparte tu logro, agradecimiento o frase que quedará escrita en la pizarra de tu promoción…"
+                  placeholder="Dedica unas palabras a tu cohorte, a tu familia o al camino que recorriste en Campuslands…"
                   disabled={!graduation.submissionsOpen}
                   data-input-msg
                 >{myEntry.message}</textarea>
@@ -174,7 +176,7 @@ const DOODLES = [
 
               <div class="grad-form__row">
                 <label class="cx-field">
-                  <span>Estilo de marco dibujado en tiza</span>
+                  <span>Trazo del marco</span>
                   <select name="frameStyle" disabled={!graduation.submissionsOpen} data-input-frame>
                     {FRAME_STYLES.map((opt) => (
                       <option value={opt.value} selected={myEntry.frameStyle === opt.value}>
@@ -184,7 +186,7 @@ const DOODLES = [
                   </select>
                 </label>
                 <label class="cx-field">
-                  <span>Doodle tecnológico junto a tu foto</span>
+                  <span>Símbolo en tiza junto a tu nombre</span>
                   <select name="doodle" disabled={!graduation.submissionsOpen} data-input-doodle>
                     {DOODLES.map((opt) => (
                       <option value={opt.value} selected={myEntry.doodle === opt.value}>
@@ -201,7 +203,7 @@ const DOODLES = [
                 {graduation.submissionsOpen ? (
                   <button type="submit" class="cx-btn" data-grad-submit>
                     <CampusIcon name="check" size={16} />
-                    <span>{myEntry.isComplete ? "Actualizar mi foto y texto en la pizarra" : "Publicar mi foto y texto en la pizarra"}</span>
+                    <span>{myEntry.isComplete ? "Guardar cambios en la pizarra" : "Publicar mi recuerdo en la pizarra"}</span>
                   </button>
                 ) : (
                   <p class="grad-form__closed">La recepción de recuerdos para esta graduación ya cerró.</p>
@@ -212,7 +214,7 @@ const DOODLES = [
                   target="_blank"
                   rel="noopener"
                 >
-                  Ver cómo se dibuja en la pizarra ↗
+                  Ver mi lugar en la pizarra
                 </a>
               </div>
             </form>
@@ -258,11 +260,11 @@ const DOODLES = [
           previewImg.hidden = false;
         }
         if (previewEmpty) previewEmpty.hidden = true;
-        if (photoLabel) photoLabel.textContent = `Foto lista: ${file.name}`;
+        if (photoLabel) photoLabel.textContent = `Fotografía seleccionada: ${file.name}`;
       });
 
       inputTag?.addEventListener("input", () => {
-        if (previewTag) previewTag.textContent = inputTag.value.trim() || "Camper Graduado";
+        if (previewTag) previewTag.textContent = inputTag.value.trim() || "Primer despliegue en vivo";
       });
 
       inputRole?.addEventListener("input", () => {
@@ -272,7 +274,7 @@ const DOODLES = [
       inputMsg?.addEventListener("input", () => {
         if (countEl) countEl.textContent = String(inputMsg.value.length);
         if (previewMsg) {
-          previewMsg.textContent = `“${inputMsg.value.trim() || "Escribe tu mensaje y mira cómo se dibuja con tiza luminosa junto a tu fotografía."}”`;
+          previewMsg.textContent = `“${inputMsg.value.trim() || "Tu dedicatoria se escribirá aquí en tiza junto a tu fotografía."}”`;
         }
       });
 
@@ -299,12 +301,12 @@ const DOODLES = [
             throw new Error(payload?.error || "No se pudo guardar tu recuerdo.");
           }
           if (statusChip) {
-            statusChip.textContent = "✓ Tu foto y mensaje ya están en la pizarra";
+            statusChip.textContent = "Publicado en la pizarra";
             statusChip.classList.remove("is-warn");
             statusChip.classList.add("is-ok");
           }
           if (feedback) {
-            feedback.textContent = "¡Listo! Tu fotografía y tu mensaje quedaron guardados en la Pizarra Tecnológica.";
+            feedback.textContent = "Tu fotografía y tu dedicatoria ya forman parte de la pizarra de tu promoción.";
             feedback.classList.add("is-ok");
             feedback.hidden = false;
           }
@@ -327,6 +329,8 @@ const DOODLES = [
 </script>
 
 <style>
+  @import url("https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Kalam:wght@400;700&display=swap");
+
   .grad-empty { display: grid; justify-items: center; gap: 0.9rem; padding: clamp(2rem, 5vw, 3.2rem); text-align: center; }
   .grad-empty__icon { display: grid; width: 4rem; height: 4rem; place-items: center; border-radius: 1.3rem; color: var(--cx-accent); background: color-mix(in srgb, var(--cx-accent) 18%, transparent); }
   .grad-empty h3 { margin: 0; font-size: clamp(1.3rem, 3vw, 1.7rem); }
@@ -339,38 +343,77 @@ const DOODLES = [
   .grad-card__code { padding: 0.32rem 0.72rem; border-radius: 999px; color: #04091a; background: var(--grad-accent); font: 800 0.68rem/1 Menlo, Monaco, Consolas, monospace; letter-spacing: 0.06em; }
   .grad-card__chip { padding: 0.32rem 0.75rem; border: 1px solid rgb(255 255 255 / 18%); border-radius: 999px; font: 700 0.66rem/1 Menlo, Monaco, Consolas, monospace; }
   .grad-card__chip.is-ok { border-color: rgb(0 217 164 / 50%); color: #7fffdc; background: rgb(0 217 164 / 12%); }
-  .grad-card__chip.is-warn { border-color: rgb(255 197 107 / 50%); color: #ffd996; background: rgb(255 197 107 / 10%); }
+  .grad-card__chip.is-warn { border-color: rgb(243 229 171 / 50%); color: #f3e5ab; background: rgb(243 229 171 / 10%); }
   .grad-card__head h3 { margin: 0; font-size: clamp(1.45rem, 3.5vw, 2.1rem); letter-spacing: -0.03em; }
   .grad-card__head p { max-width: 44rem; margin: 0.45rem 0 0; color: var(--cx-text); line-height: 1.6; }
 
   .grad-card__grid { display: grid; gap: 1.6rem; }
   @media (min-width: 960px) {
-    .grad-card__grid { grid-template-columns: 22rem minmax(0, 1fr); align-items: start; }
+    .grad-card__grid { grid-template-columns: 21rem minmax(0, 1fr); align-items: start; }
   }
 
-  .grad-preview__board { position: relative; display: grid; justify-items: center; gap: 1.1rem; padding: 1.6rem 1.3rem; border: 2px solid rgb(255 197 107 / 38%); border-radius: 1.4rem; background: radial-gradient(circle at 25% 15%, rgb(44 170 255 / 16%), transparent 60%), linear-gradient(160deg, #070d1e, #0c1730 55%, #071022); box-shadow: inset 0 0 2.5rem rgb(0 0 0 / 65%), 0 1.5rem 3.5rem rgb(0 0 0 / 45%); }
-  .grad-preview__kicker { color: rgb(255 215 148 / 85%); font: 800 0.64rem/1 Menlo, Monaco, Consolas, monospace; letter-spacing: 0.16em; }
+  .grad-preview__board {
+    position: relative;
+    display: grid;
+    justify-items: center;
+    gap: 1rem;
+    padding: 1.5rem 1.25rem;
+    border: 8px solid #5c4022;
+    border-radius: 0.9rem;
+    background-color: #131816;
+    background-image:
+      radial-gradient(ellipse 65% 50% at 30% 25%, rgba(245, 242, 232, 0.06), transparent 70%),
+      radial-gradient(circle at 50% 50%, transparent 55%, rgba(4, 6, 5, 0.65) 100%);
+    box-shadow:
+      inset 0 0 28px rgba(0, 0, 0, 0.85),
+      0 18px 36px rgba(0, 0, 0, 0.55);
+  }
+  .grad-preview__kicker {
+    color: rgba(243, 229, 171, 0.8);
+    font: 700 0.64rem/1 ui-sans-serif, system-ui, sans-serif;
+    letter-spacing: 0.16em;
+  }
 
-  .grad-polaroid { position: relative; width: min(100%, 16.5rem); padding: 0.75rem 0.75rem 1rem; border: 2px solid rgb(255 255 255 / 88%); border-radius: 0.5rem; background: rgb(11 22 48 / 92%); box-shadow: 0 1.1rem 2.4rem rgb(0 0 0 / 55%); transform: rotate(var(--tilt, -3deg)); transition: transform 0.3s cubic-bezier(0.2, 0.9, 0.2, 1), border-style 0.2s; }
+  .grad-polaroid {
+    position: relative;
+    width: min(100%, 14.5rem);
+    padding: 0.55rem 0.55rem 1.2rem;
+    border-radius: 2px;
+    background: linear-gradient(165deg, #fcf9f2 0%, #faf6ee 55%, #f1e9da 100%);
+    box-shadow:
+      0 12px 24px -6px rgba(0, 0, 0, 0.78),
+      0 0 0 6px transparent,
+      0 0 0 8px rgba(250, 246, 238, 0.75);
+    transform: rotate(var(--tilt, -2.5deg));
+    transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+  }
   .grad-polaroid:hover { transform: rotate(0deg) scale(1.03); }
-  [data-frame="sello-puntos"] .grad-polaroid { border-style: dotted; border-width: 3px; border-color: #7fffdc; }
-  [data-frame="doble-trazo"] .grad-polaroid { outline: 2px dashed rgb(87 187 255 / 70%); outline-offset: 5px; }
-  [data-frame="esquinas-tech"] .grad-polaroid { border-color: var(--grad-accent); box-shadow: 0 0 0 4px rgb(44 170 255 / 18%), 0 1.2rem 2.4rem rgb(0 0 0 / 60%); }
+  [data-frame="sello-puntos"] .grad-polaroid { outline: 2.5px dotted #f3e5ab; outline-offset: 7px; }
+  [data-frame="doble-trazo"] .grad-polaroid { outline: 2px solid rgba(250, 246, 238, 0.85); outline-offset: 8px; }
+  [data-frame="esquinas-tech"] .grad-polaroid { outline: 2px dashed #9ad0ec; outline-offset: 7px; }
 
-  .grad-polaroid__tape { position: absolute; top: -0.45rem; width: 3.2rem; height: 1rem; background: rgb(255 232 175 / 32%); border: 1px solid rgb(255 255 255 / 22%); backdrop-filter: blur(2px); }
-  .grad-polaroid__tape--tl { left: -0.6rem; transform: rotate(-18deg); }
-  .grad-polaroid__tape--tr { right: -0.6rem; transform: rotate(18deg); }
+  .grad-polaroid__tape {
+    position: absolute;
+    top: -8px;
+    left: 50%;
+    width: 56px;
+    height: 16px;
+    transform: translateX(-50%) rotate(-2deg);
+    background: rgba(242, 232, 201, 0.76);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  }
 
-  .grad-polaroid__photo { aspect-ratio: 1; overflow: hidden; border-radius: 0.3rem; background: #050b1a; }
-  .grad-polaroid__photo img { width: 100%; height: 100%; object-fit: cover; }
-  .grad-polaroid__empty { display: grid; height: 100%; place-content: center; justify-items: center; gap: 0.5rem; color: rgb(223 245 255 / 60%); font-size: 0.8rem; text-align: center; }
+  .grad-polaroid__photo { aspect-ratio: 1; overflow: hidden; border-radius: 1px; background: #141917; }
+  .grad-polaroid__photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .grad-polaroid__empty { display: grid; height: 100%; place-content: center; justify-items: center; gap: 0.5rem; color: rgba(250, 246, 238, 0.65); font-size: 0.8rem; text-align: center; }
 
-  .grad-polaroid__caption { display: grid; gap: 0.18rem; margin-top: 0.7rem; text-align: center; }
-  .grad-polaroid__tag { color: #ffd685; font: 700 0.85rem/1.2 "Bradley Hand", "Segoe Print", "Comic Sans MS", cursive; }
-  .grad-polaroid__name { color: #fff; font-size: 1rem; }
-  .grad-polaroid__role { color: rgb(154 216 255 / 80%); font-size: 0.72rem; }
+  .grad-polaroid__caption { display: grid; gap: 0.1rem; margin-top: 0.55rem; text-align: center; }
+  .grad-polaroid__name { color: #1f2426; font-family: "Caveat", cursive; font-size: 1.35rem; font-weight: 700; line-height: 1; }
+  .grad-polaroid__role { color: #52585c; font-size: 0.68rem; font-weight: 600; }
 
-  .grad-preview__quote { margin: 0; padding: 0.75rem 1rem; border-left: 2px dashed var(--grad-accent); color: rgb(235 248 255 / 92%); font: 500 0.92rem/1.55 "Bradley Hand", "Segoe Print", system-ui, sans-serif; }
+  .grad-preview__chalk-note { text-align: center; display: grid; gap: 0.25rem; padding: 0 0.35rem; }
+  .grad-preview__tag { color: #f3e5ab; font-family: "Caveat", cursive; font-size: 1.35rem; font-weight: 700; line-height: 1.05; }
+  .grad-preview__quote { margin: 0; color: rgba(250, 246, 238, 0.92); font-family: "Kalam", cursive; font-size: 0.86rem; line-height: 1.45; }
 
   .grad-form { display: grid; gap: 1rem; }
   .grad-form__row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 0.9rem; }

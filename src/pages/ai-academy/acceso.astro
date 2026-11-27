@@ -18,6 +18,8 @@ if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
   email = String(form.get("email") ?? "").slice(0, 160);
   const password = String(form.get("password") ?? "");
+  const nextUrl = String(form.get("next") ?? "").trim();
+  const safeNext = nextUrl.startsWith("/") && !nextUrl.startsWith("//") ? nextUrl : "";
   if (!email || !password) {
     error = "Escribe tu correo y tu contraseña.";
   } else {
@@ -26,6 +28,9 @@ if (Astro.request.method === "POST") {
       error = result.error ?? "No pudimos iniciar tu sesión.";
     } else {
       setCampusSession(Astro.cookies, result.token);
+      if (safeNext && !result.data.student.mustChangePassword) {
+        return Astro.redirect(safeNext, 303);
+      }
       return Astro.redirect(result.data.student.mustChangePassword ? "/ai-academy/campus/clave/" : "/ai-academy/campus/", 303);
     }
   }
