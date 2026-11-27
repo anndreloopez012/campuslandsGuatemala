@@ -1,0 +1,1908 @@
+---
+export const prerender = false;
+
+import LayoutNavbar from "~/layouts/LayoutNavbar.astro";
+import CampusIcon from "~/components/ai-academy/CampusIcon.astro";
+import {
+  fetchPublicGraduationBoard,
+  graduationPhotoPublicUrl,
+  type GraduationDoodle,
+} from "~/lib/academy-campus";
+import "~/styles/index.css";
+
+const slug = String(Astro.params.slug || "").trim();
+const board = slug ? await fetchPublicGraduationBoard(slug) : null;
+if (!board) return Astro.redirect("/graduaciones/", 302);
+
+const { graduation, entries } = board;
+const readyEntries = entries.filter((item) => item.isComplete);
+const highlightCamper = Number(Astro.url.searchParams.get("camper")) || 0;
+
+const formatDate = (value?: string) => {
+  if (!value) return "Noviembre 2026";
+  try {
+    return new Intl.DateTimeFormat("es-GT", {
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+      timeZone: "UTC",
+    }).format(new Date(`${value.slice(0, 10)}T12:00:00Z`));
+  } catch {
+    return value;
+  }
+};
+
+const DOODLE_PATHS: Record<GraduationDoodle, string> = {
+  cohete:
+    '<path pathLength="1" class="chalk-stroke" d="M26 6c10 2 16 10 18 20-8 8-18 14-28 16-2-10 2-28 10-36Z"/><path pathLength="1" class="chalk-stroke" d="M16 32 8 40l4 8 8-6"/><circle pathLength="1" class="chalk-stroke" cx="27" cy="21" r="4"/><path pathLength="1" class="chalk-stroke" d="M10 46c-4 2-6 6-6 10 4 0 8-2 10-6"/>',
+  codigo:
+    '<path pathLength="1" class="chalk-stroke" d="M18 14 6 28l12 14"/><path pathLength="1" class="chalk-stroke" d="m38 14 12 14-12 14"/><path pathLength="1" class="chalk-stroke" d="M31 10 23 46"/>',
+  terminal:
+    '<rect pathLength="1" class="chalk-stroke" x="6" y="10" width="44" height="34" rx="5"/><path pathLength="1" class="chalk-stroke" d="m15 22 8 6-8 6"/><path pathLength="1" class="chalk-stroke" d="M27 34h12"/>',
+  planeta:
+    '<circle pathLength="1" class="chalk-stroke" cx="28" cy="28" r="12"/><ellipse pathLength="1" class="chalk-stroke" cx="28" cy="28" rx="24" ry="8" transform="rotate(-22 28 28)"/>',
+  trofeo:
+    '<path pathLength="1" class="chalk-stroke" d="M16 10h24v12c0 7-5 12-12 12s-12-5-12-12V10Z"/><path pathLength="1" class="chalk-stroke" d="M16 14H9v6c0 4 3 7 7 7"/><path pathLength="1" class="chalk-stroke" d="M40 14h7v6c0 4-3 7-7 7"/><path pathLength="1" class="chalk-stroke" d="M28 34v10"/><path pathLength="1" class="chalk-stroke" d="M18 44h20"/>',
+  rayo:
+    '<path pathLength="1" class="chalk-stroke" d="M32 6 12 30h14l-4 20 22-26H30l2-18Z"/>',
+  cafe:
+    '<path pathLength="1" class="chalk-stroke" d="M12 22h24v14c0 6-5 11-12 11s-12-5-12-11V22Z"/><path pathLength="1" class="chalk-stroke" d="M36 25h5a5 5 0 0 1 0 10h-5"/><path pathLength="1" class="chalk-stroke" d="M19 14c0-3 3-3 3-6"/><path pathLength="1" class="chalk-stroke" d="M28 14c0-3 3-3 3-6"/>',
+  corazon:
+    '<path pathLength="1" class="chalk-stroke" d="M28 45s-18-11-18-23a10 10 0 0 1 18-6 10 10 0 0 1 18 6c0 12-18 23-18 23Z"/>',
+  estrella:
+    '<path pathLength="1" class="chalk-stroke" d="m28 7 6 13 14 2-10 10 2 14-12-7-12 7 2-14-10-10 14-2 6-13Z"/>',
+  brujula:
+    '<circle pathLength="1" class="chalk-stroke" cx="28" cy="28" r="19"/><polygon pathLength="1" class="chalk-stroke" points="28,14 33,28 28,42 23,28"/><circle pathLength="1" class="chalk-stroke" cx="28" cy="28" r="2.5"/>',
+};
+
+const campusLoginUrl = graduation.program === "codeup" ? "/codeup/acceso/" : "/ai-academy/acceso/";
+---
+
+<LayoutNavbar
+  dataFooter={{
+    title: "¿Formas parte de esta promoción de Campuslands?",
+    content: "Entra a tu campus para subir o actualizar tu fotografía y tu mensaje en esta pizarra tecnológica.",
+    buttonType: "insripcion",
+    buttonLink: campusLoginUrl,
+  }}
+  title={`${graduation.title} | Pizarra Tecnológica Campuslands`}
+  description={graduation.boardSubtitle || `Pizarra tecnológica interactiva de graduación: ${graduation.title}`}
+>
+  <section
+    class="chalk-page"
+    style={`--accent: ${graduation.accent || "#2CAAFF"};`}
+    data-chalkboard-page
+    data-highlight={highlightCamper || undefined}
+  >
+    <div class="chalk-page__ambient" aria-hidden="true"></div>
+
+    <!-- BARRA DE CONTROL INTERACTIVA SUPERIOR -->
+    <div class="chalk-dock">
+      <div class="chalk-dock__left">
+        <a class="chalk-dock__back" href="/graduaciones/">← Pizarras</a>
+        <span class="chalk-dock__badge">{graduation.code}</span>
+        <span class="chalk-dock__meta">
+          <strong>{readyEntries.length}</strong> {readyEntries.length === 1 ? "graduando en pizarra" : "graduandos en pizarra"}
+        </span>
+      </div>
+
+      <div class="chalk-dock__controls" role="toolbar" aria-label="Controles de la Pizarra Tecnológica">
+        <button type="button" class="chalk-btn chalk-btn--primary" data-action="replay">
+          <span aria-hidden="true">✎</span>
+          <span data-replay-label>Dibujar pizarra en vivo</span>
+        </button>
+        <button type="button" class="chalk-btn" data-action="speed" title="Velocidad de dibujo">
+          Velocidad: <b data-speed-label>1x</b>
+        </button>
+        <button type="button" class="chalk-btn" data-action="instant">
+          ⚡ Completar trazo
+        </button>
+        <button type="button" class="chalk-btn" data-action="drag-mode" aria-pressed="false">
+          ✋ Mover fotos
+        </button>
+        <button type="button" class="chalk-btn" data-action="reset-layout" hidden>
+          ↺ Alinear fotos
+        </button>
+        <button type="button" class="chalk-btn" data-action="draw-mode" aria-pressed="false">
+          🖍️ Tiza libre
+        </button>
+        <button type="button" class="chalk-btn" data-action="clear-ink" hidden>
+          🧽 Borrar tiza libre
+        </button>
+        <button type="button" class="chalk-btn chalk-btn--gold" data-action="ceremony" aria-pressed="false">
+          🎬 Modo Ceremonia
+        </button>
+      </div>
+
+      <div class="chalk-dock__right">
+        <a class="chalk-btn chalk-btn--campus" href={campusLoginUrl}>
+          Subir mi foto ↗
+        </a>
+      </div>
+    </div>
+
+    <!-- MESA Y MARCO FÍSICO-TECNOLÓGICO DE LA PIZARRA -->
+    <div class="chalk-stage">
+      <!-- Marcadores de tiza físicos arriba del marco (inspirados en la imagen de referencia) -->
+      <div class="chalk-markers-ledge" aria-label="Colores de marcador de tiza">
+        <div class="chalk-markers" data-chalk-palette>
+          <button
+            type="button"
+            class="chalk-marker is-active"
+            data-color="#F8FAFC"
+            style="--m-col: #F8FAFC;"
+            title="Marcador Tiza Blanca"
+          >
+            <span class="chalk-marker__cap"></span>
+            <span class="chalk-marker__body">CAMPUS · CHALK WHITE</span>
+          </button>
+          <button
+            type="button"
+            class="chalk-marker"
+            data-color="#2CAAFF"
+            style="--m-col: #2CAAFF;"
+            title="Marcador Cian Orbital"
+          >
+            <span class="chalk-marker__cap"></span>
+            <span class="chalk-marker__body">CAMPUS · ORBITAL CYAN</span>
+          </button>
+          <button
+            type="button"
+            class="chalk-marker"
+            data-color="#7FFFDC"
+            style="--m-col: #7FFFDC;"
+            title="Marcador Verde Esmeralda"
+          >
+            <span class="chalk-marker__cap"></span>
+            <span class="chalk-marker__body">CODEUP · EMERALD</span>
+          </button>
+          <button
+            type="button"
+            class="chalk-marker"
+            data-color="#FFD584"
+            style="--m-col: #FFD584;"
+            title="Marcador Dorado Solar"
+          >
+            <span class="chalk-marker__cap"></span>
+            <span class="chalk-marker__body">SOLAR · GOLD</span>
+          </button>
+          <button
+            type="button"
+            class="chalk-marker"
+            data-color="#FF8AE2"
+            style="--m-col: #FF8AE2;"
+            title="Marcador Magenta Neón"
+          >
+            <span class="chalk-marker__cap"></span>
+            <span class="chalk-marker__body">AI · NEON ROSE</span>
+          </button>
+        </div>
+        <span class="chalk-markers-hint" data-draw-hint>
+          Activa “🖍️ Tiza libre” o pasa el cursor sobre cada fotografía para interactuar
+        </span>
+      </div>
+
+      <!-- MARCO TALLADO DORADO / BRONCE + CIRCUITOS CAMPUSLANDS -->
+      <div class="chalk-frame">
+        <span class="chalk-frame__corner chalk-frame__corner--tl" aria-hidden="true"></span>
+        <span class="chalk-frame__corner chalk-frame__corner--tr" aria-hidden="true"></span>
+        <span class="chalk-frame__corner chalk-frame__corner--bl" aria-hidden="true"></span>
+        <span class="chalk-frame__corner chalk-frame__corner--br" aria-hidden="true"></span>
+
+        <!-- SUPERFICIE DE LA PIZARRA NEGRA/AZUL GRAFITO -->
+        <div class="chalk-slate" data-chalk-slate>
+          <!-- Textura de polvo de tiza, cuadrícula orbital y constelaciones -->
+          <div class="chalk-slate__dust" aria-hidden="true"></div>
+          <div class="chalk-slate__grid" aria-hidden="true"></div>
+
+          <!-- Lienzo HTML5 para dibujo libre con tiza -->
+          <canvas class="chalk-freehand" data-freehand-canvas></canvas>
+
+          <!-- Puntero virtual de tiza luminosa que viaja dibujando cada tarjeta -->
+          <div class="chalk-pen" data-chalk-pen hidden aria-hidden="true">
+            <span class="chalk-pen__tip"></span>
+            <span class="chalk-pen__body">CAMPUSLANDS CHALK</span>
+            <span class="chalk-pen__spark"></span>
+          </div>
+
+          <!-- CABECERA CALIGRÁFICA DE LA PIZARRA (Inspirada en "Our travel adventure" + Cohete Campuslands) -->
+          <header class="chalk-header" data-board-header>
+            <div class="chalk-header__art">
+              <!-- Arco punteado y avión/cohete dibujado en tiza -->
+              <svg class="chalk-header__arc-svg" viewBox="0 0 680 120" fill="none" aria-hidden="true">
+                <path
+                  pathLength="1"
+                  class="chalk-arc-line"
+                  d="M22 92 C 130 16, 365 8, 555 56"
+                  stroke="rgba(248, 250, 252, 0.86)"
+                  stroke-width="3"
+                  stroke-linecap="round"
+                  stroke-dasharray="9 9"
+                />
+                <!-- Avión/Cohete de papel en tiza al final de la trayectoria -->
+                <g class="chalk-plane" transform="translate(562, 34) rotate(8)">
+                  <path
+                    pathLength="1"
+                    class="chalk-header-stroke"
+                    d="M2 22 L54 4 L32 46 L22 28 L2 22 Z"
+                    stroke="#FFFFFF"
+                    stroke-width="3"
+                    stroke-linejoin="round"
+                  />
+                  <path
+                    pathLength="1"
+                    class="chalk-header-stroke"
+                    d="M54 4 L22 28 L24 42"
+                    stroke="#7FFFDC"
+                    stroke-width="2.4"
+                    stroke-linejoin="round"
+                  />
+                </g>
+                <!-- Estrellas y símbolos de código en tiza -->
+                <path
+                  pathLength="1"
+                  class="chalk-header-stroke"
+                  d="M78 32 l4 -9 l4 9 l9 4 l-9 4 l-4 9 l-4 -9 l-9 -4 Z"
+                  stroke="#FFD584"
+                  stroke-width="2"
+                />
+                <path
+                  pathLength="1"
+                  class="chalk-header-stroke"
+                  d="M465 20 l3 -7 l3 7 l7 3 l-7 3 l-3 7 l-3 -7 l-7 -3 Z"
+                  stroke="#57BBFF"
+                  stroke-width="2"
+                />
+              </svg>
+
+              <div class="chalk-header__titles">
+                <p class="chalk-header__eyebrow">
+                  <span>{graduation.program === "codeup" ? "CODEUP · SÉ UN CAMPER" : "AI ACADEMY"}</span>
+                  <i>·</i>
+                  <span>{graduation.cohortLabel || formatDate(graduation.ceremonyDate)}</span>
+                </p>
+                <h1 class="chalk-header__script" data-header-script>
+                  {graduation.boardTitle || graduation.title}
+                </h1>
+                {graduation.boardSubtitle && (
+                  <p class="chalk-header__sub" data-header-sub>{graduation.boardSubtitle}</p>
+                )}
+              </div>
+            </div>
+
+            <!-- Sello orbital dibujado en tiza a la derecha (como "SPA DAY" / insignia en la referencia) -->
+            <div class="chalk-header__seal">
+              <svg class="chalk-seal-svg" viewBox="0 0 220 110" fill="none" aria-hidden="true">
+                <path
+                  pathLength="1"
+                  class="chalk-header-stroke"
+                  d="M16 32 Q 110 10, 204 28"
+                  stroke="#FFD584"
+                  stroke-width="2.6"
+                  stroke-linecap="round"
+                />
+                <path
+                  pathLength="1"
+                  class="chalk-header-stroke"
+                  d="M20 82 Q 110 98, 200 78"
+                  stroke="#7FFFDC"
+                  stroke-width="2.6"
+                  stroke-linecap="round"
+                />
+              </svg>
+              <div class="chalk-header__seal-copy">
+                <small>PROMOCIÓN OFICIAL</small>
+                <strong>CAMPUSLANDS</strong>
+                <span>{graduation.code} · {formatDate(graduation.ceremonyDate)}</span>
+              </div>
+            </div>
+          </header>
+
+          <!-- BARRA DE PROGRESO DEL DIBUJO EN VIVO -->
+          <div class="chalk-status-bar" data-status-bar>
+            <div class="chalk-status-bar__info">
+              <span class="chalk-status-bar__dot" aria-hidden="true"></span>
+              <span data-status-text>Preparando tiza luminosa para dibujar {readyEntries.length} recuerdos…</span>
+            </div>
+            <div class="chalk-status-bar__track" aria-hidden="true">
+              <i data-status-progress style="width: 0%"></i>
+            </div>
+          </div>
+
+          <!-- CUADRÍCULA / LIENZO COMPLETO DE FOTOS Y TEXTOS DE LOS ALUMNOS (ENTRA TODO) -->
+          {readyEntries.length === 0 ? (
+            <div class="chalk-empty">
+              <h2>Esta pizarra está lista para recibir el primer recuerdo</h2>
+              <p>Los alumnos asignados a este bloque ya pueden entrar a su campus y subir su foto y su mensaje.</p>
+              <a class="chalk-btn chalk-btn--primary" href={campusLoginUrl}>Ir a mi campus para subir mi foto →</a>
+            </div>
+          ) : (
+            <div
+              class="chalk-board-grid"
+              style={`--camper-count: ${readyEntries.length};`}
+              data-board-grid
+            >
+              {readyEntries.map((entry, index) => {
+                const photoSrc = graduationPhotoPublicUrl(entry.photoUrl);
+                const doodleSvg = DOODLE_PATHS[entry.doodle] || DOODLE_PATHS.cohete;
+                const tilt = entry.tilt ?? [-4, 3, -2, 4, -5, 2, -3, 5, -2, 3][index % 10];
+                return (
+                  <article
+                    class:list={[
+                      "chalk-card",
+                      `chalk-card--${entry.frameStyle || "polaroid"}`,
+                      highlightCamper === entry.id && "is-highlighted",
+                    ]}
+                    style={`--card-tilt: ${tilt}deg; --card-index: ${index};`}
+                    data-camper-card
+                    data-entry-id={entry.id}
+                    data-index={index}
+                    data-name={entry.student?.fullName || `Camper ${index + 1}`}
+                    data-role={entry.roleTitle || "Camper Graduado"}
+                    data-tagline={entry.tagline || "Fullstack Ready"}
+                    data-message={entry.message}
+                    data-photo={photoSrc}
+                  >
+                    <!-- Cinta adhesiva superior y pines que dan alusión a foto física real -->
+                    <span class="chalk-card__tape chalk-card__tape--tl" aria-hidden="true"></span>
+                    <span class="chalk-card__tape chalk-card__tape--tr" aria-hidden="true"></span>
+
+                    <!-- Marco de tiza SVG que se dibuja trazo por trazo alrededor de la foto -->
+                    <div class="chalk-card__polaroid" data-tilt-target>
+                      <span class="chalk-card__sheen" aria-hidden="true"></span>
+
+                      <svg class="chalk-card__frame-svg" viewBox="0 0 320 380" fill="none" aria-hidden="true">
+                        <!-- Trazo principal del marco en tiza -->
+                        <rect
+                          pathLength="1"
+                          class="chalk-stroke chalk-stroke--outer"
+                          x="8"
+                          y="8"
+                          width="304"
+                          height="364"
+                          rx="10"
+                        />
+                        <!-- Segundo trazo desplazado artesanal -->
+                        <path
+                          pathLength="1"
+                          class="chalk-stroke chalk-stroke--inner"
+                          d="M16 15 L303 13 L306 364 L14 366 Z"
+                        />
+                        <!-- Escuadras tecnológicas en las 4 esquinas -->
+                        <path
+                          pathLength="1"
+                          class="chalk-stroke chalk-stroke--corners"
+                          d="M4 28 V4 H28 M292 4 H316 V28 M316 352 V376 H292 M28 376 H4 V352"
+                        />
+                      </svg>
+
+                      <!-- Contenedor de la fotografía con fase de boceto en tiza + revelado real -->
+                      <div class="chalk-card__photo-wrap" data-open-spotlight>
+                        <img
+                          class="chalk-card__img-real"
+                          src={photoSrc}
+                          alt={`Fotografía de graduación de ${entry.student?.fullName || "Camper"}`}
+                          loading="lazy"
+                        />
+                        <!-- Capa de boceto en tiza cian que se dibuja primero antes de revelar la foto real -->
+                        <img
+                          class="chalk-card__img-sketch"
+                          src={photoSrc}
+                          alt=""
+                          aria-hidden="true"
+                          loading="lazy"
+                        />
+                        <svg class="chalk-card__hatch-svg" viewBox="0 0 260 260" fill="none" aria-hidden="true">
+                          <path
+                            pathLength="1"
+                            class="chalk-stroke chalk-stroke--hatch"
+                            d="M18 42 L75 18 M18 98 L142 18 M18 164 L215 18 M18 232 L242 46 M68 242 L242 112 M144 242 L242 178"
+                          />
+                        </svg>
+                        <span class="chalk-card__number">#{String(index + 1).padStart(2, "0")}</span>
+                        <button
+                          type="button"
+                          class="chalk-card__redraw-btn"
+                          data-redraw-card
+                          title="Volver a dibujar esta tarjeta en vivo"
+                        >
+                          ✎ Redibujar
+                        </button>
+                      </div>
+
+                      <!-- Etiqueta manuscrita bajo la foto + doodle tecnológico en tiza -->
+                      <div class="chalk-card__caption">
+                        <div class="chalk-card__tag-row">
+                          <span class="chalk-card__tagline" data-card-tagline>{entry.tagline || "Camper Graduado"}</span>
+                          <svg
+                            class="chalk-card__doodle-svg"
+                            viewBox="0 0 56 56"
+                            fill="none"
+                            aria-hidden="true"
+                            set:html={doodleSvg}
+                          />
+                        </div>
+                        <strong class="chalk-card__name">{entry.student?.fullName}</strong>
+                        {entry.roleTitle && <small class="chalk-card__role">{entry.roleTitle}</small>}
+                      </div>
+                    </div>
+
+                    <!-- Flecha dibujada en tiza que une la foto con el mensaje escrito en la pizarra -->
+                    <div class="chalk-card__note">
+                      <svg class="chalk-card__arrow-svg" viewBox="0 0 70 34" fill="none" aria-hidden="true">
+                        <path
+                          pathLength="1"
+                          class="chalk-stroke chalk-stroke--arrow"
+                          d="M8 4 Q 24 28, 58 20 M48 13 L60 20 L50 28"
+                        />
+                      </svg>
+                      <p class="chalk-card__message">
+                        <span class="chalk-card__message-text" data-card-message>{entry.message}</span>
+                        <span class="chalk-card__cursor" data-card-cursor aria-hidden="true">|</span>
+                      </p>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+
+          <!-- PIE DE LA PIZARRA CON LEYENDA CAMPUSLANDS -->
+          <footer class="chalk-footer">
+            <div class="chalk-footer__brand">
+              <span class="chalk-footer__orb" aria-hidden="true"></span>
+              <strong>CAMPUSLANDS GUATEMALA · PIZARRA TECNOLÓGICA DE GRADUACIÓN</strong>
+            </div>
+            <div class="chalk-footer__legend">
+              <span>★ Toca cualquier fotografía para abrir su recuerdo en grande</span>
+              <span>·</span>
+              <span>✎ Pulsa “Redibujar” en una tarjeta para ver su trazo en vivo</span>
+            </div>
+          </footer>
+        </div>
+
+        <!-- BANDEJA INFERIOR FÍSICA DE LA PIZARRA (Tizas y borrador) -->
+        <div class="chalk-tray" aria-hidden="true">
+          <span class="chalk-tray__chalk chalk-tray__chalk--white"></span>
+          <span class="chalk-tray__chalk chalk-tray__chalk--cyan"></span>
+          <span class="chalk-tray__chalk chalk-tray__chalk--mint"></span>
+          <span class="chalk-tray__eraser">BORRADOR CAMPUSLANDS</span>
+          <span class="chalk-tray__chalk chalk-tray__chalk--gold"></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- MODAL SPOTLIGHT / CEREMONIA DE RECUERDO EN ALTA RESOLUCIÓN -->
+    <div class="chalk-spotlight" hidden data-spotlight-modal role="dialog" aria-modal="true" aria-label="Recuerdo de graduación">
+      <div class="chalk-spotlight__card">
+        <button type="button" class="chalk-spotlight__close" data-spotlight-close aria-label="Cerrar">×</button>
+        <div class="chalk-spotlight__media">
+          <img src="" alt="" data-spotlight-img />
+          <span class="chalk-spotlight__tag" data-spotlight-tag></span>
+        </div>
+        <div class="chalk-spotlight__body">
+          <p class="chalk-spotlight__kicker">{graduation.code} · {graduation.title}</p>
+          <h2 data-spotlight-name></h2>
+          <p class="chalk-spotlight__role" data-spotlight-role></p>
+          <blockquote data-spotlight-msg></blockquote>
+          <div class="chalk-spotlight__actions">
+            <button type="button" class="chalk-btn chalk-btn--gold" data-spotlight-applaud>
+              👏 Aplaudir a este graduando (<span data-applause-count>1</span>)
+            </button>
+            <button type="button" class="chalk-btn" data-spotlight-prev>← Anterior</button>
+            <button type="button" class="chalk-btn" data-spotlight-next>Siguiente →</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</LayoutNavbar>
+
+<script>
+  function initTechnologicalChalkboard() {
+    const root = document.querySelector<HTMLElement>("[data-chalkboard-page]");
+    if (!root) return;
+
+    const slate = root.querySelector<HTMLElement>("[data-chalk-slate]");
+    const header = root.querySelector<HTMLElement>("[data-board-header]");
+    const pen = root.querySelector<HTMLElement>("[data-chalk-pen]");
+    const statusText = root.querySelector<HTMLElement>("[data-status-text]");
+    const statusProgress = root.querySelector<HTMLElement>("[data-status-progress]");
+    const cards = Array.from(root.querySelectorAll<HTMLElement>("[data-camper-card]"));
+    const speedLabel = root.querySelector<HTMLElement>("[data-speed-label]");
+    const drawHint = root.querySelector<HTMLElement>("[data-draw-hint]");
+
+    const btnReplay = root.querySelector<HTMLButtonElement>('[data-action="replay"]');
+    const btnSpeed = root.querySelector<HTMLButtonElement>('[data-action="speed"]');
+    const btnInstant = root.querySelector<HTMLButtonElement>('[data-action="instant"]');
+    const btnDragMode = root.querySelector<HTMLButtonElement>('[data-action="drag-mode"]');
+    const btnResetLayout = root.querySelector<HTMLButtonElement>('[data-action="reset-layout"]');
+    const btnDrawMode = root.querySelector<HTMLButtonElement>('[data-action="draw-mode"]');
+    const btnClearInk = root.querySelector<HTMLButtonElement>('[data-action="clear-ink"]');
+    const btnCeremony = root.querySelector<HTMLButtonElement>('[data-action="ceremony"]');
+
+    let speedMultiplier = 1;
+    let runToken = 0;
+    let dragMode = false;
+    let freehandMode = false;
+    let ceremonyTimer: number | null = null;
+
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const wait = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms / speedMultiplier));
+
+    function movePenTo(target: Element | null) {
+      if (!pen || !slate || !target || reducedMotion) return;
+      const slateRect = slate.getBoundingClientRect();
+      const targetRect = target.getBoundingClientRect();
+      const x = Math.max(24, Math.min(slateRect.width - 140, targetRect.left - slateRect.left + targetRect.width * 0.55));
+      const y = Math.max(24, Math.min(slateRect.height - 60, targetRect.top - slateRect.top + targetRect.height * 0.42));
+      pen.hidden = false;
+      pen.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`;
+    }
+
+    async function typewriteCardMessage(card: HTMLElement, token: number) {
+      const fullText = card.dataset.message || "";
+      const msgEl = card.querySelector<HTMLElement>("[data-card-message]");
+      const cursorEl = card.querySelector<HTMLElement>("[data-card-cursor]");
+      if (!msgEl) return;
+
+      if (reducedMotion) {
+        msgEl.textContent = fullText;
+        if (cursorEl) cursorEl.hidden = true;
+        return;
+      }
+
+      msgEl.textContent = "";
+      if (cursorEl) cursorEl.hidden = false;
+      const step = Math.max(2, Math.ceil(fullText.length / 32));
+      for (let i = step; i <= fullText.length; i += step) {
+        if (token !== runToken) return;
+        msgEl.textContent = fullText.slice(0, i);
+        await wait(24);
+      }
+      msgEl.textContent = fullText;
+      if (cursorEl) cursorEl.hidden = true;
+    }
+
+    async function animateSingleCard(card: HTMLElement, token: number, index: number, total: number) {
+      if (token !== runToken) return;
+      const camperName = card.dataset.name || `Camper ${index + 1}`;
+      if (statusText) {
+        statusText.textContent = `Dibujando recuerdo ${index + 1} de ${total}: ${camperName}…`;
+      }
+      if (statusProgress) {
+        statusProgress.style.width = `${Math.round(((index + 0.35) / Math.max(1, total)) * 100)}%`;
+      }
+
+      card.classList.remove("is-drawn");
+      card.classList.add("is-visible", "is-drawing");
+      movePenTo(card.querySelector(".chalk-card__polaroid") || card);
+
+      await wait(340);
+      if (token !== runToken) return;
+
+      movePenTo(card.querySelector(".chalk-card__note") || card);
+      await typewriteCardMessage(card, token);
+      if (token !== runToken) return;
+
+      card.classList.remove("is-drawing");
+      card.classList.add("is-drawn");
+      if (statusProgress) {
+        statusProgress.style.width = `${Math.round(((index + 1) / Math.max(1, total)) * 100)}%`;
+      }
+      await wait(140);
+    }
+
+    function completeAllInstantly() {
+      runToken += 1;
+      header?.classList.add("is-drawn");
+      cards.forEach((card) => {
+        card.classList.remove("is-drawing");
+        card.classList.add("is-visible", "is-drawn");
+        const msgEl = card.querySelector<HTMLElement>("[data-card-message]");
+        const cursorEl = card.querySelector<HTMLElement>("[data-card-cursor]");
+        if (msgEl) msgEl.textContent = card.dataset.message || "";
+        if (cursorEl) cursorEl.hidden = true;
+      });
+      if (pen) pen.hidden = true;
+      if (statusProgress) statusProgress.style.width = "100%";
+      if (statusText) {
+        statusText.textContent = `✓ Pizarra Tecnológica completa · ${cards.length} recuerdos dibujados en tiza luminosa.`;
+      }
+    }
+
+    async function playFullBoardAnimation() {
+      const token = ++runToken;
+      if (reducedMotion) {
+        completeAllInstantly();
+        return;
+      }
+
+      header?.classList.remove("is-drawn");
+      cards.forEach((card) => {
+        card.classList.remove("is-visible", "is-drawing", "is-drawn");
+        const msgEl = card.querySelector<HTMLElement>("[data-card-message]");
+        if (msgEl) msgEl.textContent = "";
+      });
+
+      if (statusProgress) statusProgress.style.width = "4%";
+      if (statusText) statusText.textContent = "Trazando título caligráfico y trayectoria orbital de Campuslands…";
+
+      void header?.offsetWidth;
+      header?.classList.add("is-drawn");
+      movePenTo(header);
+      await wait(650);
+      if (token !== runToken) return;
+
+      for (let i = 0; i < cards.length; i += 1) {
+        if (token !== runToken) return;
+        await animateSingleCard(cards[i], token, i, cards.length);
+      }
+
+      if (token === runToken) {
+        if (pen) pen.hidden = true;
+        if (statusText) {
+          statusText.textContent = `✓ Pizarra Tecnológica completa · ${cards.length} recuerdos dibujados en vivo.`;
+        }
+      }
+    }
+
+    btnReplay?.addEventListener("click", () => {
+      void playFullBoardAnimation();
+    });
+
+    btnInstant?.addEventListener("click", () => {
+      completeAllInstantly();
+    });
+
+    btnSpeed?.addEventListener("click", () => {
+      speedMultiplier = speedMultiplier === 1 ? 2 : speedMultiplier === 2 ? 4 : 1;
+      if (speedLabel) speedLabel.textContent = `${speedMultiplier}x`;
+    });
+
+    // Redibujar una sola tarjeta bajo demanda
+    cards.forEach((card, index) => {
+      const redrawBtn = card.querySelector<HTMLButtonElement>("[data-redraw-card]");
+      redrawBtn?.addEventListener("click", async (event) => {
+        event.stopPropagation();
+        const token = ++runToken;
+        await animateSingleCard(card, token, index, cards.length);
+        if (pen) pen.hidden = true;
+        if (statusText) statusText.textContent = `✓ Recuerdo de ${card.dataset.name} redibujado en vivo.`;
+      });
+
+      // Efecto físico 3D Tilt + brillo de papel fotográfico al mover el cursor
+      const polaroid = card.querySelector<HTMLElement>("[data-tilt-target]");
+      polaroid?.addEventListener("pointermove", (e) => {
+        if (dragMode || freehandMode) return;
+        const rect = polaroid.getBoundingClientRect();
+        const px = (e.clientX - rect.left) / rect.width;
+        const py = (e.clientY - rect.top) / rect.height;
+        const rx = (0.5 - py) * 14;
+        const ry = (px - 0.5) * 14;
+        polaroid.style.setProperty("--rx", `${rx.toFixed(2)}deg`);
+        polaroid.style.setProperty("--ry", `${ry.toFixed(2)}deg`);
+        polaroid.style.setProperty("--gx", `${(px * 100).toFixed(1)}%`);
+        polaroid.style.setProperty("--gy", `${(py * 100).toFixed(1)}%`);
+        card.classList.add("is-tilting");
+      });
+
+      polaroid?.addEventListener("pointerleave", () => {
+        card.classList.remove("is-tilting");
+        polaroid.style.removeProperty("--rx");
+        polaroid.style.removeProperty("--ry");
+      });
+    });
+
+    // MODO LIENZO ARRASTRABLE (MOVER FOTOS FÍSICAMENTE EN LA PIZARRA)
+    btnDragMode?.addEventListener("click", () => {
+      dragMode = !dragMode;
+      if (dragMode && freehandMode) btnDrawMode?.click();
+      btnDragMode.setAttribute("aria-pressed", String(dragMode));
+      btnDragMode.classList.toggle("is-active", dragMode);
+      root.classList.toggle("is-drag-mode", dragMode);
+      if (drawHint) {
+        drawHint.textContent = dragMode
+          ? "Modo Mover Fotos activo: arrastra cualquier Polaroid para acomodarla libremente en la pizarra"
+          : "Activa “🖍️ Tiza libre” o pasa el cursor sobre cada fotografía para interactuar";
+      }
+    });
+
+    cards.forEach((card) => {
+      let dragging = false;
+      let startX = 0;
+      let startY = 0;
+      let baseX = 0;
+      let baseY = 0;
+
+      card.addEventListener("pointerdown", (event) => {
+        if (!dragMode) return;
+        event.preventDefault();
+        dragging = true;
+        card.setPointerCapture(event.pointerId);
+        startX = event.clientX;
+        startY = event.clientY;
+        baseX = Number(card.dataset.dx || 0);
+        baseY = Number(card.dataset.dy || 0);
+        card.classList.add("is-dragging");
+      });
+
+      card.addEventListener("pointermove", (event) => {
+        if (!dragging) return;
+        const dx = baseX + (event.clientX - startX);
+        const dy = baseY + (event.clientY - startY);
+        card.dataset.dx = String(dx);
+        card.dataset.dy = String(dy);
+        card.style.setProperty("--dx", `${dx}px`);
+        card.style.setProperty("--dy", `${dy}px`);
+        if (btnResetLayout) btnResetLayout.hidden = false;
+      });
+
+      const stopDrag = () => {
+        dragging = false;
+        card.classList.remove("is-dragging");
+      };
+      card.addEventListener("pointerup", stopDrag);
+      card.addEventListener("pointercancel", stopDrag);
+    });
+
+    btnResetLayout?.addEventListener("click", () => {
+      cards.forEach((card) => {
+        delete card.dataset.dx;
+        delete card.dataset.dy;
+        card.style.removeProperty("--dx");
+        card.style.removeProperty("--dy");
+      });
+      btnResetLayout.hidden = true;
+    });
+
+    // MODO TIZA LIBRE (DIBUJAR EN LA PIZARRA CON LOS 5 MARCADORES DE TIZA)
+    const canvas = root.querySelector<HTMLCanvasElement>("[data-freehand-canvas]");
+    const palette = root.querySelector<HTMLElement>("[data-chalk-palette]");
+    let chalkColor = "#F8FAFC";
+
+    function resizeCanvas() {
+      if (!canvas || !slate) return;
+      const rect = slate.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = rect.width * dpr;
+      canvas.height = rect.height * dpr;
+      const ctx = canvas.getContext("2d");
+      ctx?.scale(dpr, dpr);
+    }
+
+    resizeCanvas();
+    window.addEventListener("resize", resizeCanvas);
+
+    palette?.addEventListener("click", (event) => {
+      const btn = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-color]");
+      if (!btn) return;
+      chalkColor = btn.dataset.color || "#F8FAFC";
+      palette.querySelectorAll(".chalk-marker").forEach((m) => m.classList.toggle("is-active", m === btn));
+      if (!freehandMode) btnDrawMode?.click();
+    });
+
+    btnDrawMode?.addEventListener("click", () => {
+      freehandMode = !freehandMode;
+      if (freehandMode && dragMode) btnDragMode?.click();
+      btnDrawMode.setAttribute("aria-pressed", String(freehandMode));
+      btnDrawMode.classList.toggle("is-active", freehandMode);
+      root.classList.toggle("is-draw-mode", freehandMode);
+      resizeCanvas();
+      if (drawHint) {
+        drawHint.textContent = freehandMode
+          ? "Modo Tiza Libre activo: dibuja sobre la pizarra con el marcador seleccionado arriba"
+          : "Activa “🖍️ Tiza libre” o pasa el cursor sobre cada fotografía para interactuar";
+      }
+    });
+
+    let painting = false;
+    let lastPt = { x: 0, y: 0 };
+
+    canvas?.addEventListener("pointerdown", (event) => {
+      if (!freehandMode || !canvas) return;
+      painting = true;
+      canvas.setPointerCapture(event.pointerId);
+      const rect = canvas.getBoundingClientRect();
+      lastPt = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+      if (btnClearInk) btnClearInk.hidden = false;
+    });
+
+    canvas?.addEventListener("pointermove", (event) => {
+      if (!painting || !freehandMode || !canvas) return;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      const rect = canvas.getBoundingClientRect();
+      const nx = event.clientX - rect.left;
+      const ny = event.clientY - rect.top;
+
+      ctx.save();
+      ctx.strokeStyle = chalkColor;
+      ctx.lineWidth = 4.2;
+      ctx.lineCap = "round";
+      ctx.shadowColor = chalkColor;
+      ctx.shadowBlur = 8;
+      ctx.beginPath();
+      ctx.moveTo(lastPt.x, lastPt.y);
+      ctx.lineTo(nx, ny);
+      ctx.stroke();
+
+      // Textura granulada de tiza
+      for (let i = 0; i < 4; i += 1) {
+        ctx.fillStyle = chalkColor;
+        ctx.globalAlpha = 0.45;
+        ctx.fillRect(nx + (Math.random() - 0.5) * 8, ny + (Math.random() - 0.5) * 8, 1.8, 1.8);
+      }
+      ctx.restore();
+      lastPt = { x: nx, y: ny };
+    });
+
+    const stopPaint = () => {
+      painting = false;
+    };
+    canvas?.addEventListener("pointerup", stopPaint);
+    canvas?.addEventListener("pointercancel", stopPaint);
+
+    btnClearInk?.addEventListener("click", () => {
+      if (!canvas) return;
+      const ctx = canvas.getContext("2d");
+      ctx?.clearRect(0, 0, canvas.width, canvas.height);
+      btnClearInk.hidden = true;
+    });
+
+    // MODAL SPOTLIGHT Y MODO CEREMONIA
+    const modal = root.querySelector<HTMLElement>("[data-spotlight-modal]");
+    const modalImg = root.querySelector<HTMLImageElement>("[data-spotlight-img]");
+    const modalTag = root.querySelector<HTMLElement>("[data-spotlight-tag]");
+    const modalName = root.querySelector<HTMLElement>("[data-spotlight-name]");
+    const modalRole = root.querySelector<HTMLElement>("[data-spotlight-role]");
+    const modalMsg = root.querySelector<HTMLElement>("[data-spotlight-msg]");
+    const applauseCountEl = root.querySelector<HTMLElement>("[data-applause-count]");
+    let activeSpotIndex = 0;
+    const applauseMap = new Map<number, number>();
+
+    function openSpotlightAt(index: number) {
+      if (!cards.length || !modal) return;
+      activeSpotIndex = ((index % cards.length) + cards.length) % cards.length;
+      const card = cards[activeSpotIndex];
+      if (modalImg) {
+        modalImg.src = card.dataset.photo || "";
+        modalImg.alt = card.dataset.name || "";
+      }
+      if (modalTag) modalTag.textContent = card.dataset.tagline || "Camper Graduado";
+      if (modalName) modalName.textContent = card.dataset.name || "";
+      if (modalRole) modalRole.textContent = card.dataset.role || "";
+      if (modalMsg) modalMsg.textContent = `“${card.dataset.message || ""}”`;
+      if (applauseCountEl) {
+        applauseCountEl.textContent = String(applauseMap.get(activeSpotIndex) ?? 12 + activeSpotIndex * 3);
+      }
+      modal.hidden = false;
+    }
+
+    function closeSpotlight() {
+      if (modal) modal.hidden = true;
+      if (ceremonyTimer) {
+        window.clearInterval(ceremonyTimer);
+        ceremonyTimer = null;
+        btnCeremony?.classList.remove("is-active");
+        btnCeremony?.setAttribute("aria-pressed", "false");
+      }
+    }
+
+    cards.forEach((card, index) => {
+      card.querySelector("[data-open-spotlight]")?.addEventListener("click", (event) => {
+        if (dragMode || freehandMode) return;
+        if ((event.target as HTMLElement).closest("[data-redraw-card]")) return;
+        openSpotlightAt(index);
+      });
+    });
+
+    root.querySelector("[data-spotlight-close]")?.addEventListener("click", closeSpotlight);
+    modal?.addEventListener("click", (event) => {
+      if (event.target === modal) closeSpotlight();
+    });
+    root.querySelector("[data-spotlight-prev]")?.addEventListener("click", () => openSpotlightAt(activeSpotIndex - 1));
+    root.querySelector("[data-spotlight-next]")?.addEventListener("click", () => openSpotlightAt(activeSpotIndex + 1));
+
+    root.querySelector("[data-spotlight-applaud]")?.addEventListener("click", () => {
+      const nextCount = (applauseMap.get(activeSpotIndex) ?? 12 + activeSpotIndex * 3) + 1;
+      applauseMap.set(activeSpotIndex, nextCount);
+      if (applauseCountEl) applauseCountEl.textContent = String(nextCount);
+    });
+
+    btnCeremony?.addEventListener("click", () => {
+      if (ceremonyTimer) {
+        closeSpotlight();
+        return;
+      }
+      if (!cards.length) return;
+      btnCeremony.classList.add("is-active");
+      btnCeremony.setAttribute("aria-pressed", "true");
+      openSpotlightAt(0);
+      ceremonyTimer = window.setInterval(() => {
+        openSpotlightAt(activeSpotIndex + 1);
+      }, 4500);
+    });
+
+    window.addEventListener("keydown", (event) => {
+      if (modal && !modal.hidden) {
+        if (event.key === "Escape") closeSpotlight();
+        if (event.key === "ArrowRight") openSpotlightAt(activeSpotIndex + 1);
+        if (event.key === "ArrowLeft") openSpotlightAt(activeSpotIndex - 1);
+      }
+    });
+
+    // Arrancar la coreografía de dibujo en vivo al abrir la pizarra
+    void playFullBoardAnimation();
+  }
+
+  document.addEventListener("astro:page-load", initTechnologicalChalkboard);
+  if (document.readyState !== "loading") initTechnologicalChalkboard();
+</script>
+
+<style>
+  @import url("https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Kalam:wght@400;700&display=swap");
+
+  .chalk-page {
+    position: relative;
+    min-height: 100vh;
+    padding: clamp(5.8rem, 8vw, 7.2rem) clamp(0.75rem, 2.2vw, 2rem) 4.5rem;
+    color: #f8fafc;
+    background: #030712;
+    overflow-x: hidden;
+    isolation: isolate;
+  }
+
+  .chalk-page__ambient {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background:
+      radial-gradient(circle at 12% 15%, color-mix(in srgb, var(--accent) 24%, transparent), transparent 45%),
+      radial-gradient(circle at 88% 18%, rgb(0 217 164 / 15%), transparent 45%),
+      radial-gradient(circle at 50% 80%, rgb(255 197 107 / 10%), transparent 55%),
+      linear-gradient(180deg, #040918 0%, #071126 50%, #030712 100%);
+  }
+
+  /* BARRA DE CONTROL SUPERIOR */
+  .chalk-dock {
+    position: sticky;
+    top: 4.8rem;
+    z-index: 40;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    max-width: 96rem;
+    margin: 0 auto 1.25rem;
+    padding: 0.65rem 1rem;
+    border: 1px solid rgb(255 255 255 / 14%);
+    border-radius: 1.15rem;
+    background: rgb(5 12 32 / 88%);
+    backdrop-filter: blur(16px);
+    box-shadow: 0 1.2rem 3rem rgb(0 0 0 / 50%);
+  }
+
+  .chalk-dock__left,
+  .chalk-dock__controls,
+  .chalk-dock__right {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .chalk-dock__back {
+    color: #9ad8ff;
+    font-size: 0.86rem;
+    font-weight: 700;
+    text-decoration: none;
+  }
+
+  .chalk-dock__badge {
+    padding: 0.28rem 0.65rem;
+    border-radius: 999px;
+    color: #04101f;
+    background: var(--accent);
+    font: 800 0.68rem/1 Menlo, Monaco, Consolas, monospace;
+    letter-spacing: 0.06em;
+  }
+
+  .chalk-dock__meta {
+    color: rgb(224 242 255 / 80%);
+    font-size: 0.84rem;
+  }
+
+  .chalk-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.42rem;
+    min-height: 2.25rem;
+    padding: 0 0.85rem;
+    border: 1px solid rgb(255 255 255 / 16%);
+    border-radius: 0.75rem;
+    color: #ecf6ff;
+    background: rgb(14 29 66 / 75%);
+    font: inherit;
+    font-size: 0.8rem;
+    font-weight: 700;
+    text-decoration: none;
+    cursor: pointer;
+    transition: transform 0.18s, border-color 0.18s, background 0.18s;
+  }
+
+  .chalk-btn:hover {
+    transform: translateY(-1px);
+    border-color: var(--accent);
+  }
+
+  .chalk-btn.is-active,
+  .chalk-btn--primary {
+    border-color: transparent;
+    color: #03131e;
+    background: linear-gradient(110deg, #2caaff, #00d9a4);
+  }
+
+  .chalk-btn--gold {
+    border-color: rgb(255 213 132 / 45%);
+    color: #ffe3a8;
+    background: rgb(88 60 14 / 55%);
+  }
+
+  .chalk-btn--campus {
+    border-color: rgb(0 217 164 / 45%);
+    color: #7fffdc;
+  }
+
+  /* MARCADORES DE TIZA EN LA REPISA SUPERIOR */
+  .chalk-stage {
+    max-width: 96rem;
+    margin: 0 auto;
+  }
+
+  .chalk-markers-ledge {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.8rem;
+    padding: 0 1.2rem 0.6rem;
+  }
+
+  .chalk-markers {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem;
+  }
+
+  .chalk-marker {
+    display: inline-flex;
+    align-items: center;
+    padding: 0;
+    border: 1px solid rgb(255 255 255 / 20%);
+    border-radius: 999px;
+    background: #101b37;
+    cursor: pointer;
+    overflow: hidden;
+    transition: transform 0.2s, box-shadow 0.2s;
+  }
+
+  .chalk-marker:hover,
+  .chalk-marker.is-active {
+    transform: translateY(-3px) scale(1.03);
+    box-shadow: 0 0 1rem var(--m-col);
+    border-color: var(--m-col);
+  }
+
+  .chalk-marker__cap {
+    width: 1.35rem;
+    height: 1.3rem;
+    background: var(--m-col);
+  }
+
+  .chalk-marker__body {
+    padding: 0.22rem 0.7rem;
+    color: #e6f2ff;
+    font: 800 0.6rem/1 Menlo, Monaco, Consolas, monospace;
+    letter-spacing: 0.08em;
+  }
+
+  .chalk-markers-hint {
+    color: rgb(206 230 255 / 68%);
+    font-size: 0.78rem;
+  }
+
+  /* MARCO FÍSICO TALLADO (Inspirado en el marco dorado/bronce de la referencia + circuitos Campuslands) */
+  .chalk-frame {
+    position: relative;
+    padding: clamp(0.8rem, 1.8vw, 1.45rem);
+    border-radius: 1.8rem;
+    background:
+      linear-gradient(
+        140deg,
+        #c89b46 0%,
+        #704e18 18%,
+        #e4ba66 36%,
+        #593d10 54%,
+        #b88937 74%,
+        #4a320c 90%,
+        #b68a3a 100%
+      );
+    box-shadow:
+      0 2.6rem 6.5rem rgb(0 0 0 / 78%),
+      inset 0 2px 4px rgb(255 245 214 / 60%),
+      inset 0 -3px 6px rgb(34 21 4 / 85%);
+  }
+
+  .chalk-frame__corner {
+    position: absolute;
+    width: 2.2rem;
+    height: 2.2rem;
+    border: 2px solid rgb(255 239 194 / 55%);
+    pointer-events: none;
+  }
+  .chalk-frame__corner--tl { top: 0.45rem; left: 0.45rem; border-right: 0; border-bottom: 0; border-top-left-radius: 1.2rem; }
+  .chalk-frame__corner--tr { top: 0.45rem; right: 0.45rem; border-left: 0; border-bottom: 0; border-top-right-radius: 1.2rem; }
+  .chalk-frame__corner--bl { bottom: 0.45rem; left: 0.45rem; border-right: 0; border-top: 0; border-bottom-left-radius: 1.2rem; }
+  .chalk-frame__corner--br { bottom: 0.45rem; right: 0.45rem; border-left: 0; border-top: 0; border-bottom-right-radius: 1.2rem; }
+
+  /* SUPERFICIE DE LA PIZARRA */
+  .chalk-slate {
+    position: relative;
+    padding: clamp(1.4rem, 3vw, 2.6rem);
+    border: 3px solid rgb(45 31 9 / 90%);
+    border-radius: 1.15rem;
+    background:
+      radial-gradient(circle at 22% 18%, rgb(44 170 255 / 13%), transparent 48%),
+      radial-gradient(circle at 78% 30%, rgb(255 255 255 / 6%), transparent 46%),
+      radial-gradient(circle at 45% 75%, rgb(0 217 164 / 9%), transparent 52%),
+      linear-gradient(168deg, #09101f 0%, #0c172c 42%, #070e1c 75%, #060b16 100%);
+    box-shadow:
+      inset 0 0 4.5rem rgb(0 0 0 / 85%),
+      inset 0 0 0 1px rgb(255 224 158 / 22%);
+    overflow: hidden;
+  }
+
+  .chalk-slate__dust {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0.24;
+    background-image:
+      radial-gradient(rgb(255 255 255 / 35%) 1px, transparent 0),
+      radial-gradient(rgb(138 214 255 / 28%) 1px, transparent 0);
+    background-size: 34px 34px, 52px 52px;
+    background-position: 0 0, 17px 21px;
+  }
+
+  .chalk-slate__grid {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background-image:
+      linear-gradient(to right, rgb(255 255 255 / 2.5%) 1px, transparent 1px),
+      linear-gradient(to bottom, rgb(255 255 255 / 2.5%) 1px, transparent 1px);
+    background-size: 64px 64px;
+  }
+
+  .chalk-freehand {
+    position: absolute;
+    inset: 0;
+    z-index: 15;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+
+  .is-draw-mode .chalk-freehand {
+    pointer-events: auto;
+    cursor: crosshair;
+  }
+
+  /* PUNTERO DE TIZA LUMINOSA EN VIVO */
+  .chalk-pen {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 30;
+    display: inline-flex;
+    align-items: center;
+    pointer-events: none;
+    transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .chalk-pen__tip {
+    width: 0.9rem;
+    height: 0.9rem;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow:
+      0 0 1rem #fff,
+      0 0 2rem var(--accent),
+      0 0 3rem #7fffdc;
+  }
+
+  .chalk-pen__body {
+    margin-left: 0.35rem;
+    padding: 0.22rem 0.6rem;
+    border: 1px solid rgb(255 255 255 / 45%);
+    border-radius: 999px;
+    color: #061326;
+    background: linear-gradient(90deg, #fff, #9ad8ff);
+    font: 800 0.58rem/1 Menlo, Monaco, Consolas, monospace;
+    letter-spacing: 0.08em;
+    transform: rotate(-14deg);
+  }
+
+  /* CABECERA CALIGRÁFICA DE LA PIZARRA */
+  .chalk-header {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1.5rem;
+    padding-bottom: 1.4rem;
+    margin-bottom: 1.2rem;
+    border-bottom: 1.5px dashed rgb(255 255 255 / 18%);
+  }
+
+  .chalk-header__art {
+    position: relative;
+    max-width: 46rem;
+  }
+
+  .chalk-header__arc-svg {
+    width: min(100%, 38rem);
+    height: 4.5rem;
+    margin-bottom: -1.1rem;
+    overflow: visible;
+  }
+
+  .chalk-header-stroke {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    transition: stroke-dashoffset 0.9s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .chalk-header.is-drawn .chalk-header-stroke {
+    stroke-dashoffset: 0;
+  }
+
+  .chalk-header__eyebrow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0;
+    color: #84d8ff;
+    font: 800 0.72rem/1.2 Menlo, Monaco, Consolas, monospace;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+  }
+
+  .chalk-header__script {
+    margin: 0.2rem 0 0.3rem;
+    font-family: "Caveat", "Kalam", cursive;
+    font-size: clamp(2.8rem, 6vw, 4.9rem);
+    font-weight: 700;
+    line-height: 0.96;
+    color: #fff;
+    text-shadow:
+      0 2px 0 rgb(255 255 255 / 25%),
+      0 0 1.6rem rgb(87 187 255 / 32%);
+    transform: rotate(-1.5deg);
+  }
+
+  .chalk-header__sub {
+    margin: 0;
+    color: rgb(228 242 255 / 84%);
+    font-family: "Kalam", cursive;
+    font-size: clamp(0.98rem, 1.8vw, 1.18rem);
+    line-height: 1.45;
+  }
+
+  .chalk-header__seal {
+    position: relative;
+    display: grid;
+    place-items: center;
+    padding: 0.85rem 1.4rem;
+    text-align: center;
+    transform: rotate(2.5deg);
+  }
+
+  .chalk-seal-svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  .chalk-header__seal-copy {
+    display: grid;
+    gap: 0.15rem;
+  }
+
+  .chalk-header__seal-copy small {
+    color: #ffd584;
+    font: 800 0.62rem/1 Menlo, Monaco, Consolas, monospace;
+    letter-spacing: 0.16em;
+  }
+
+  .chalk-header__seal-copy strong {
+    font-family: "Caveat", cursive;
+    font-size: 1.9rem;
+    line-height: 1;
+    color: #fff;
+  }
+
+  .chalk-header__seal-copy span {
+    color: #7fffdc;
+    font: 700 0.68rem/1.2 Menlo, Monaco, Consolas, monospace;
+  }
+
+  /* BARRA DE ESTADO DEL TRAZO EN VIVO */
+  .chalk-status-bar {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.65rem 1rem;
+    margin-bottom: 1.8rem;
+    border: 1px solid rgb(255 255 255 / 12%);
+    border-radius: 0.9rem;
+    background: rgb(4 10 24 / 72%);
+    font-size: 0.82rem;
+  }
+
+  .chalk-status-bar__info {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.55rem;
+    color: #d7eeff;
+  }
+
+  .chalk-status-bar__dot {
+    width: 0.55rem;
+    height: 0.55rem;
+    border-radius: 50%;
+    background: #00d9a4;
+    box-shadow: 0 0 0.7rem #00d9a4;
+  }
+
+  .chalk-status-bar__track {
+    width: min(100%, 16rem);
+    height: 6px;
+    overflow: hidden;
+    border-radius: 999px;
+    background: rgb(255 255 255 / 12%);
+  }
+
+  .chalk-status-bar__track i {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: linear-gradient(90deg, #2caaff, #00d9a4, #ffd584);
+    transition: width 0.28s ease;
+  }
+
+  /* CUADRÍCULA ADAPTATIVA DE LA PIZARRA: ENTRA TODO LO QUE COLOQUEN LOS ALUMNOS */
+  .chalk-board-grid {
+    position: relative;
+    z-index: 2;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 15.8rem), 1fr));
+    gap: 2rem 1.5rem;
+    align-items: start;
+  }
+
+  @media (min-width: 1360px) {
+    .chalk-board-grid {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+    }
+  }
+
+  /* TARJETA POLAROID + MARCO DE TIZA + MENSAJE MANUSCRITO */
+  .chalk-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    opacity: 0.14;
+    filter: grayscale(0.5);
+    transform: translate3d(var(--dx, 0px), calc(var(--dy, 0px) + 12px), 0) rotate(var(--card-tilt, -2deg)) scale(0.96);
+    transition:
+      opacity 0.45s ease,
+      transform 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+      filter 0.45s ease;
+  }
+
+  .chalk-card.is-visible {
+    opacity: 1;
+    filter: none;
+    transform: translate3d(var(--dx, 0px), var(--dy, 0px), 0) rotate(var(--card-tilt, -2deg)) scale(1);
+  }
+
+  .chalk-card:hover,
+  .chalk-card.is-highlighted {
+    z-index: 12;
+  }
+
+  .is-drag-mode .chalk-card {
+    cursor: grab;
+  }
+
+  .chalk-card.is-dragging {
+    z-index: 25;
+    cursor: grabbing;
+    transition: none;
+  }
+
+  .chalk-card__tape {
+    position: absolute;
+    top: -0.45rem;
+    z-index: 6;
+    width: 3.1rem;
+    height: 0.95rem;
+    background: rgb(255 236 184 / 28%);
+    border: 1px solid rgb(255 255 255 / 24%);
+    box-shadow: 0 2px 6px rgb(0 0 0 / 35%);
+    pointer-events: none;
+  }
+  .chalk-card__tape--tl { left: 0.35rem; transform: rotate(-16deg); }
+  .chalk-card__tape--tr { right: 0.35rem; transform: rotate(15deg); }
+
+  .chalk-card__polaroid {
+    position: relative;
+    padding: 0.85rem 0.85rem 1rem;
+    border-radius: 0.7rem;
+    background: rgb(11 21 44 / 86%);
+    box-shadow: 0 1.2rem 2.6rem rgb(0 0 0 / 58%);
+    transform-style: preserve-3d;
+    transition: transform 0.22s ease, box-shadow 0.22s ease;
+  }
+
+  .chalk-card.is-tilting .chalk-card__polaroid {
+    transform: perspective(750px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) scale(1.03);
+    box-shadow: 0 1.8rem 3.6rem rgb(0 0 0 / 75%), 0 0 1.5rem color-mix(in srgb, var(--accent) 30%, transparent);
+  }
+
+  .chalk-card__sheen {
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0;
+    background: radial-gradient(
+      circle at var(--gx, 50%) var(--gy, 50%),
+      rgb(255 255 255 / 26%),
+      transparent 55%
+    );
+    transition: opacity 0.2s;
+  }
+
+  .chalk-card.is-tilting .chalk-card__sheen {
+    opacity: 1;
+  }
+
+  /* TRAZOS DE TIZA DEL MARCO SVG */
+  .chalk-card__frame-svg {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    overflow: visible;
+  }
+
+  .chalk-stroke {
+    stroke: rgba(248, 250, 252, 0.92);
+    stroke-width: 2.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    transition: stroke-dashoffset 0.75s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .chalk-card.is-drawing .chalk-stroke,
+  .chalk-card.is-drawn .chalk-stroke {
+    stroke-dashoffset: 0;
+  }
+
+  .chalk-card--sello-puntos .chalk-stroke--outer {
+    stroke: #7fffdc;
+    stroke-dasharray: 0.02 0.025;
+    stroke-width: 3.5;
+  }
+
+  .chalk-card--doble-trazo .chalk-stroke--inner {
+    stroke: #84d8ff;
+  }
+
+  .chalk-card--esquinas-tech .chalk-stroke--corners {
+    stroke: #ffd584;
+    stroke-width: 3.4;
+  }
+
+  /* FOTOGRAFÍA CON REVELADO DE BOCETO DE TIZA A FOTO REAL */
+  .chalk-card__photo-wrap {
+    position: relative;
+    aspect-ratio: 1;
+    overflow: hidden;
+    border-radius: 0.42rem;
+    background: #050b18;
+    cursor: pointer;
+  }
+
+  .chalk-card__img-real,
+  .chalk-card__img-sketch {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .chalk-card__img-real {
+    opacity: 0;
+    transform: scale(1.04);
+    transition: opacity 0.55s ease, transform 0.65s ease;
+  }
+
+  .chalk-card.is-drawn .chalk-card__img-real {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  .chalk-card__img-sketch {
+    position: absolute;
+    inset: 0;
+    filter: grayscale(1) contrast(2.3) invert(0.12) sepia(1) hue-rotate(165deg) saturate(3.2);
+    mix-blend-mode: screen;
+    opacity: 0;
+    transition: opacity 0.45s ease;
+  }
+
+  .chalk-card.is-drawing .chalk-card__img-sketch {
+    opacity: 0.92;
+  }
+
+  .chalk-card.is-drawn .chalk-card__img-sketch {
+    opacity: 0;
+  }
+
+  .chalk-card__hatch-svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.35s;
+  }
+
+  .chalk-card.is-drawing .chalk-card__hatch-svg {
+    opacity: 0.65;
+  }
+
+  .chalk-stroke--hatch {
+    stroke: #7fffdc;
+    stroke-width: 2.2;
+  }
+
+  .chalk-card__number {
+    position: absolute;
+    top: 0.5rem;
+    left: 0.5rem;
+    z-index: 4;
+    padding: 0.2rem 0.5rem;
+    border-radius: 999px;
+    color: #fff;
+    background: rgb(4 11 28 / 78%);
+    font: 800 0.64rem/1 Menlo, Monaco, Consolas, monospace;
+  }
+
+  .chalk-card__redraw-btn {
+    position: absolute;
+    right: 0.5rem;
+    bottom: 0.5rem;
+    z-index: 5;
+    padding: 0.26rem 0.58rem;
+    border: 1px solid rgb(255 255 255 / 30%);
+    border-radius: 999px;
+    color: #fff;
+    background: rgb(5 14 34 / 82%);
+    font: 700 0.66rem/1 system-ui, sans-serif;
+    cursor: pointer;
+    opacity: 0;
+    transform: translateY(4px);
+    transition: opacity 0.2s, transform 0.2s, background 0.2s;
+  }
+
+  .chalk-card:hover .chalk-card__redraw-btn {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  .chalk-card__redraw-btn:hover {
+    background: var(--accent);
+    color: #03131f;
+  }
+
+  /* ETIQUETA Y DOODLE BAJO LA FOTO */
+  .chalk-card__caption {
+    display: grid;
+    gap: 0.14rem;
+    margin-top: 0.65rem;
+  }
+
+  .chalk-card__tag-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+  }
+
+  .chalk-card__tagline {
+    font-family: "Caveat", "Kalam", cursive;
+    font-size: 1.32rem;
+    font-weight: 700;
+    line-height: 1.05;
+    color: #ffd584;
+  }
+
+  .chalk-card__doodle-svg {
+    width: 1.95rem;
+    height: 1.95rem;
+    flex: none;
+  }
+
+  .chalk-card__doodle-svg :global(.chalk-stroke) {
+    stroke: #7fffdc;
+    stroke-width: 2.3;
+  }
+
+  .chalk-card__name {
+    font-size: 0.98rem;
+    color: #fff;
+    letter-spacing: -0.01em;
+  }
+
+  .chalk-card__role {
+    color: #84d8ff;
+    font-size: 0.72rem;
+    font-weight: 600;
+  }
+
+  /* NOTA MANUSCRITA EN TIZA SOBRE LA PIZARRA */
+  .chalk-card__note {
+    position: relative;
+    padding: 0.45rem 0.65rem 0.5rem 0.8rem;
+    border-left: 2px dashed rgb(255 255 255 / 26%);
+  }
+
+  .chalk-card__arrow-svg {
+    width: 2.6rem;
+    height: 1.25rem;
+    margin-top: -0.55rem;
+    margin-bottom: 0.1rem;
+  }
+
+  .chalk-stroke--arrow {
+    stroke: #84d8ff;
+    stroke-width: 2.2;
+  }
+
+  .chalk-card__message {
+    margin: 0;
+    font-family: "Kalam", "Caveat", cursive;
+    font-size: 0.9rem;
+    line-height: 1.48;
+    color: rgb(244 250 255 / 93%);
+  }
+
+  .chalk-card__cursor {
+    color: #7fffdc;
+    font-weight: 800;
+    animation: chalk-blink 0.65s infinite;
+  }
+
+  @keyframes chalk-blink {
+    50% { opacity: 0; }
+  }
+
+  /* PIE Y BANDEJA DE TIZA */
+  .chalk-footer {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-top: 2.6rem;
+    padding-top: 1.2rem;
+    border-top: 1px dashed rgb(255 255 255 / 16%);
+    color: rgb(214 235 255 / 70%);
+    font-size: 0.78rem;
+  }
+
+  .chalk-footer__brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.55rem;
+    font: 800 0.7rem/1 Menlo, Monaco, Consolas, monospace;
+    letter-spacing: 0.1em;
+    color: #9ad8ff;
+  }
+
+  .chalk-footer__orb {
+    width: 0.55rem;
+    height: 0.55rem;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0.6rem var(--accent);
+  }
+
+  .chalk-footer__legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+  }
+
+  .chalk-tray {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 1.2rem;
+    padding: 0.55rem 1rem 0.15rem;
+  }
+
+  .chalk-tray__chalk {
+    width: 3.4rem;
+    height: 0.52rem;
+    border-radius: 999px;
+    box-shadow: 0 2px 5px rgb(0 0 0 / 55%);
+  }
+  .chalk-tray__chalk--white { background: linear-gradient(90deg, #fff, #cbd5e1); }
+  .chalk-tray__chalk--cyan { background: linear-gradient(90deg, #57bbff, #0284c7); }
+  .chalk-tray__chalk--mint { background: linear-gradient(90deg, #7fffdc, #059669); }
+  .chalk-tray__chalk--gold { background: linear-gradient(90deg, #ffe094, #d97706); }
+
+  .chalk-tray__eraser {
+    padding: 0.25rem 0.9rem;
+    border-radius: 0.4rem;
+    color: #d8c49e;
+    background: linear-gradient(180deg, #2d2417, #17120b);
+    border-top: 3px solid #64748b;
+    font: 800 0.58rem/1 Menlo, Monaco, Consolas, monospace;
+    letter-spacing: 0.14em;
+  }
+
+  /* MODAL SPOTLIGHT */
+  .chalk-spotlight {
+    position: fixed;
+    inset: 0;
+    z-index: 90;
+    display: grid;
+    place-items: center;
+    padding: 1.25rem;
+    background: rgb(2 6 18 / 84%);
+    backdrop-filter: blur(12px);
+  }
+
+  .chalk-spotlight[hidden] {
+    display: none;
+  }
+
+  .chalk-spotlight__card {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 22rem) minmax(0, 1fr);
+    gap: 1.8rem;
+    width: min(100%, 54rem);
+    padding: clamp(1.4rem, 3vw, 2.2rem);
+    border: 2px solid rgb(255 213 132 / 42%);
+    border-radius: 1.6rem;
+    background: linear-gradient(160deg, #091328, #060c1b);
+    box-shadow: 0 2.5rem 6rem rgb(0 0 0 / 80%);
+  }
+
+  @media (max-width: 760px) {
+    .chalk-spotlight__card {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .chalk-spotlight__close {
+    position: absolute;
+    top: 1rem;
+    right: 1rem;
+    width: 2.3rem;
+    height: 2.3rem;
+    border: 1px solid rgb(255 255 255 / 20%);
+    border-radius: 50%;
+    color: #fff;
+    background: rgb(15 28 60 / 80%);
+    font-size: 1.3rem;
+    cursor: pointer;
+  }
+
+  .chalk-spotlight__media {
+    position: relative;
+    padding: 0.8rem 0.8rem 1.2rem;
+    border: 2px solid #fff;
+    border-radius: 0.65rem;
+    background: #0e1c3a;
+    transform: rotate(-2deg);
+  }
+
+  .chalk-spotlight__media img {
+    width: 100%;
+    aspect-ratio: 1;
+    object-fit: cover;
+    border-radius: 0.35rem;
+  }
+
+  .chalk-spotlight__tag {
+    display: block;
+    margin-top: 0.65rem;
+    text-align: center;
+    font-family: "Caveat", cursive;
+    font-size: 1.65rem;
+    color: #ffd584;
+  }
+
+  .chalk-spotlight__body {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.65rem;
+  }
+
+  .chalk-spotlight__kicker {
+    margin: 0;
+    color: #7fffdc;
+    font: 800 0.72rem/1 Menlo, Monaco, Consolas, monospace;
+    letter-spacing: 0.12em;
+  }
+
+  .chalk-spotlight__body h2 {
+    margin: 0;
+    font-size: clamp(1.8rem, 3.5vw, 2.6rem);
+    letter-spacing: -0.03em;
+  }
+
+  .chalk-spotlight__role {
+    margin: 0;
+    color: #84d8ff;
+    font-weight: 700;
+  }
+
+  .chalk-spotlight__body blockquote {
+    margin: 0.5rem 0;
+    padding: 1rem 1.2rem;
+    border-left: 3px dashed var(--accent);
+    border-radius: 0.75rem;
+    background: rgb(12 25 56 / 55%);
+    font-family: "Kalam", cursive;
+    font-size: 1.12rem;
+    line-height: 1.6;
+    color: #f4f9ff;
+  }
+
+  .chalk-spotlight__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    margin-top: 0.6rem;
+  }
+</style>

@@ -3,6 +3,7 @@ export const prerender = false;
 
 import LayoutNavbar from "~/layouts/LayoutNavbar.astro";
 import CampusIcon from "~/components/ai-academy/CampusIcon.astro";
+import CampusGraduationPanel from "~/components/ai-academy/CampusGraduationPanel.astro";
 import DiplomaReplica from "~/components/ai-academy/DiplomaReplica.astro";
 import { AI_ACADEMY_WHATSAPP } from "~/content/aiAcademy";
 import { SITE_URL } from "~/config/seo.mjs";
@@ -19,6 +20,7 @@ if (!data) return Astro.redirect("/ai-academy/acceso/", 302);
 if (data.student.mustChangePassword) return Astro.redirect("/ai-academy/campus/clave/", 302);
 
 const { student, workshops } = data;
+const graduations = data.graduations ?? [];
 const firstName = student.fullName.split(" ")[0];
 const requested = Astro.url.searchParams.get("taller");
 const current = workshops.find((item) => item.key === requested) ?? workshops[0];
@@ -138,6 +140,7 @@ const help = `https://wa.me/${AI_ACADEMY_WHATSAPP}?text=${encodeURIComponent("¡
             <button type="button" role="tab" data-tab="diplomas"><span aria-hidden="true"><CampusIcon name="diploma" size={18} /></span>Diplomas<i>{current.diplomas.length}</i></button>
             <button type="button" role="tab" data-tab="herramientas"><span aria-hidden="true"><CampusIcon name="herramienta" size={17} /></span>Herramientas<i>{current.tools.length}</i></button>
             <button type="button" role="tab" data-tab="videos"><span aria-hidden="true"><CampusIcon name="video" size={18} /></span>Videos<i>{videos.length}</i></button>
+            <button type="button" role="tab" data-tab="graduacion"><span aria-hidden="true"><CampusIcon name="pizarra" size={18} /></span>Mi Graduación<i>{graduations.length}</i></button>
           </div>
 
           <!-- DIPLOMAS -->
@@ -258,6 +261,11 @@ const help = `https://wa.me/${AI_ACADEMY_WHATSAPP}?text=${encodeURIComponent("¡
               </div>
             )}
           </section>
+
+          <!-- MI GRADUACIÓN -->
+          <section class="campus__panel" role="tabpanel" data-panel="graduacion" aria-label="Mi Graduación" hidden>
+            <CampusGraduationPanel graduations={graduations} studentName={student.fullName} program="ai-academy" />
+          </section>
           <script type="application/json" data-videos set:html={JSON.stringify({ videos: playerData, resume: resumeIndex })} />
         </>
       )}
@@ -294,7 +302,7 @@ const help = `https://wa.me/${AI_ACADEMY_WHATSAPP}?text=${encodeURIComponent("¡
       if (button?.dataset.tab) show(button.dataset.tab);
     });
     const initial = location.hash.slice(1);
-    show(["diplomas", "herramientas", "videos"].includes(initial) ? initial : tabs?.dataset.default || "diplomas", false);
+    show(["diplomas", "herramientas", "videos", "graduacion"].includes(initial) ? initial : tabs?.dataset.default || "diplomas", false);
 
     // Copiar enlace de verificación
     root.querySelectorAll<HTMLButtonElement>("[data-copy]").forEach((button) => button.addEventListener("click", async () => {
