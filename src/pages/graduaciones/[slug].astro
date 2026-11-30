@@ -19,6 +19,57 @@ const readyEntries = entries.filter((item) => item.isComplete);
 const highlightCamper = Number(Astro.url.searchParams.get("camper")) || 0;
 const openDrawerOnLoad = Astro.url.searchParams.has("mi-graduacion");
 
+// Motor de Densidad Adaptativa para 10, 50 o 100+ estudiantes en la misma Smart Lightboard 100dvh
+const totalCount = readyEntries.length;
+const density: "standard" | "medium" | "high" | "ultra" =
+  totalCount <= 12 ? "standard" : totalCount <= 24 ? "medium" : totalCount <= 60 ? "high" : "ultra";
+
+const gridCols =
+  totalCount <= 10
+    ? 5
+    : totalCount <= 18
+      ? 6
+      : totalCount <= 24
+        ? 8
+        : totalCount <= 55
+          ? 10
+          : totalCount <= 72
+            ? 12
+            : totalCount <= 98
+              ? 14
+              : 15;
+const gridRows = Math.max(1, Math.ceil(Math.max(1, totalCount) / gridCols));
+
+// Generación dinámica de la red de trayectoria orbital en el SVG (1440x900) según gridCols x gridRows
+const orbitalPoints: Array<{ x: number; y: number; code: string }> = [];
+const xStart = 88;
+const xEnd = 1352;
+const yStart = density === "standard" ? 290 : 195;
+const yEnd = density === "standard" ? 660 : 785;
+
+for (let r = 0; r < gridRows; r += 1) {
+  const ry = gridRows === 1 ? (yStart + yEnd) / 2 : Math.round(yStart + (r / (gridRows - 1)) * (yEnd - yStart));
+  for (let c = 0; c < gridCols; c += 1) {
+    const colIdx = r % 2 === 0 ? c : gridCols - 1 - c;
+    const idx = r * gridCols + colIdx;
+    if (idx >= Math.max(1, totalCount)) continue;
+    const cx = gridCols === 1 ? 720 : Math.round(xStart + (colIdx / (gridCols - 1)) * (xEnd - xStart));
+    orbitalPoints.push({ x: cx, y: ry, code: String(idx + 1).padStart(2, "0") });
+  }
+}
+
+let orbitalSerpentinePath = "M 920 86";
+orbitalPoints.forEach((pt, i) => {
+  if (i === 0) {
+    orbitalSerpentinePath += ` C 740 120, ${pt.x + 80} 115, ${pt.x} ${pt.y}`;
+  } else {
+    const prev = orbitalPoints[i - 1];
+    const midX = Math.round((prev.x + pt.x) / 2);
+    const waveY = prev.y === pt.y ? pt.y + (i % 2 === 0 ? 14 : -14) : Math.round((prev.y + pt.y) / 2);
+    orbitalSerpentinePath += ` Q ${midX} ${waveY}, ${pt.x} ${pt.y}`;
+  }
+});
+
 // Sesión del usuario camper (si ya inició sesión en su campus)
 const studentSession = await campusData(Astro.cookies, graduation.program).catch(() => null);
 const loggedCamper = studentSession?.student ?? null;
@@ -44,19 +95,33 @@ const formatDate = (value?: string) => {
   }
 };
 
-// Desplazamientos y giros deterministas para el collage asimétrico 5x2 en la Smart Lightboard
-const COLLAGE_SLOTS = [
-  { ox: "-5px", oy: "6px", tilt: -2.8 },
-  { ox: "4px", oy: "-7px", tilt: 2.1 },
-  { ox: "-2px", oy: "8px", tilt: -1.6 },
-  { ox: "6px", oy: "-5px", tilt: 2.6 },
-  { ox: "-6px", oy: "4px", tilt: -2.2 },
-  { ox: "5px", oy: "-5px", tilt: 2.2 },
-  { ox: "-4px", oy: "7px", tilt: -2.5 },
-  { ox: "3px", oy: "-8px", tilt: 1.7 },
-  { ox: "-5px", oy: "5px", tilt: -2.3 },
-  { ox: "4px", oy: "-4px", tilt: 2.4 },
-];
+// Desplazamientos y giros orgánicos sutiles escalados según densidad
+const COLLAGE_SLOTS =
+  density === "standard"
+    ? [
+        { ox: "-5px", oy: "6px", tilt: -2.8 },
+        { ox: "4px", oy: "-7px", tilt: 2.1 },
+        { ox: "-2px", oy: "8px", tilt: -1.6 },
+        { ox: "6px", oy: "-5px", tilt: 2.6 },
+        { ox: "-6px", oy: "4px", tilt: -2.2 },
+        { ox: "5px", oy: "-5px", tilt: 2.2 },
+        { ox: "-4px", oy: "7px", tilt: -2.5 },
+        { ox: "3px", oy: "-8px", tilt: 1.7 },
+        { ox: "-5px", oy: "5px", tilt: -2.3 },
+        { ox: "4px", oy: "-4px", tilt: 2.4 },
+      ]
+    : [
+        { ox: "-2px", oy: "2px", tilt: -1.7 },
+        { ox: "2px", oy: "-2px", tilt: 1.5 },
+        { ox: "-1px", oy: "3px", tilt: -1.1 },
+        { ox: "2px", oy: "-2px", tilt: 1.8 },
+        { ox: "-2px", oy: "1px", tilt: -1.4 },
+        { ox: "2px", oy: "-2px", tilt: 1.4 },
+        { ox: "-1px", oy: "2px", tilt: -1.6 },
+        { ox: "1px", oy: "-3px", tilt: 1.2 },
+        { ox: "-2px", oy: "2px", tilt: -1.5 },
+        { ox: "2px", oy: "-1px", tilt: 1.6 },
+      ];
 
 const DOODLE_PATHS: Record<GraduationDoodle, string> = {
   cohete:
@@ -119,8 +184,8 @@ const DOODLE_OPTIONS = [
     <defs>
       <filter id="chalk-stroke-filter" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
         <feTurbulence type="fractalNoise" baseFrequency="0.58" numOctaves="3" seed="11" result="noise" />
-        <feDisplacementMap in="SourceGraphic" in2="noise" scale="1.65" xChannelSelector="R" yChannelSelector="G" result="displaced" />
-        <feGaussianBlur in="displaced" stdDeviation="1.2" result="glow" />
+        <feDisplacementMap in="SourceGraphic" in2="noise" scale="1.5" xChannelSelector="R" yChannelSelector="G" result="displaced" />
+        <feGaussianBlur in="displaced" stdDeviation="1.1" result="glow" />
         <feMerge>
           <feMergeNode in="glow" />
           <feMergeNode in="displaced" />
@@ -145,7 +210,9 @@ const DOODLE_OPTIONS = [
 
   <main
     class="chalk-viewport"
+    style={`--grid-cols: ${gridCols}; --grid-rows: ${gridRows};`}
     data-chalkboard-page
+    data-density={density}
     data-highlight={highlightCamper || undefined}
     data-open-drawer={openDrawerOnLoad ? "1" : undefined}
   >
@@ -160,7 +227,7 @@ const DOODLE_OPTIONS = [
       <div class="board-frame__telemetry" aria-hidden="true">
         <span class="telemetry-chip">
           <i class="telemetry-led"></i>
-          CAMPUSLANDS // SMART LIGHTBOARD OPTIC-4K
+          CAMPUSLANDS // SMART LIGHTBOARD OPTIC-4K · MATRIX {gridCols}×{gridRows} ({totalCount} NODES)
         </span>
         <span class="telemetry-ruler-label">SCALE 1:1 · MM // 00 ── 20 ── 40 ── 60 ── 80 ── 100</span>
         <span class="telemetry-coords">ORBITAL NODE · 14.6349° N, 90.5069° W · SYNC ACTIVE</span>
@@ -168,7 +235,7 @@ const DOODLE_OPTIONS = [
 
       <!-- SUPERFICIE DE CRISTAL ÓPTICO TEMPLADO OSCURO (#030817 -> #06102A) -->
       <div class="chalkboard-surface" data-chalk-slate>
-        <!-- OVERLAY SVG: BLUEPRINT AEROESPACIAL, CIRCUITOS PCB, VERNIER & RED ORBITAL DE 10 NODOS -->
+        <!-- OVERLAY SVG: BLUEPRINT AEROESPACIAL, CIRCUITOS PCB, VERNIER & RED ORBITAL DINÁMICA -->
         <svg
           class="lightboard-schematics"
           viewBox="0 0 1440 900"
@@ -178,125 +245,70 @@ const DOODLE_OPTIONS = [
         >
           <defs>
             <linearGradient id="orbital-chalk-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stop-color="#FFD584" stop-opacity="0.72" />
-              <stop offset="35%" stop-color="#F8FAFC" stop-opacity="0.6" />
-              <stop offset="70%" stop-color="#2CAAFF" stop-opacity="0.75" />
-              <stop offset="100%" stop-color="#00D9A4" stop-opacity="0.75" />
+              <stop offset="0%" stop-color="#FFD584" stop-opacity="0.65" />
+              <stop offset="35%" stop-color="#F8FAFC" stop-opacity="0.5" />
+              <stop offset="70%" stop-color="#2CAAFF" stop-opacity="0.68" />
+              <stop offset="100%" stop-color="#00D9A4" stop-opacity="0.68" />
             </linearGradient>
             <g id="tech-reticle">
-              <circle cx="0" cy="0" r="8" stroke="#2CAAFF" stroke-width="0.75" stroke-opacity="0.35" stroke-dasharray="4 3" />
-              <path d="M -13 0 L -3 0 M 3 0 L 13 0 M 0 -13 L 0 -3 M 0 3 L 0 13" stroke="#F8FAFC" stroke-width="0.8" stroke-opacity="0.45" />
+              <circle cx="0" cy="0" r="8" stroke="#2CAAFF" stroke-width="0.75" stroke-opacity="0.32" stroke-dasharray="4 3" />
+              <path d="M -13 0 L -3 0 M 3 0 L 13 0 M 0 -13 L 0 -3 M 0 3 L 0 13" stroke="#F8FAFC" stroke-width="0.75" stroke-opacity="0.4" />
               <circle cx="0" cy="0" r="1.2" fill="#2CAAFF" fill-opacity="0.7" />
             </g>
             <g id="camper-orbital-node">
-              <circle cx="0" cy="0" r="13" stroke="#2CAAFF" stroke-width="0.8" stroke-opacity="0.35" stroke-dasharray="3 3" />
-              <circle cx="0" cy="0" r="4.5" fill="#030817" stroke="#00D9A4" stroke-width="1.2" stroke-opacity="0.8" />
-              <circle cx="0" cy="0" r="1.6" fill="#F8FAFC" />
+              <circle cx="0" cy="0" r="9" stroke="#2CAAFF" stroke-width="0.7" stroke-opacity="0.3" stroke-dasharray="3 3" />
+              <circle cx="0" cy="0" r="3" fill="#030817" stroke="#00D9A4" stroke-width="1" stroke-opacity="0.75" />
             </g>
           </defs>
 
-          <!-- Marco interior de ingeniería -->
           <path
-            d="M 24 14 L 1416 14 L 1428 26 L 1428 874 L 1416 886 L 24 886 L 12 874 L 12 26 Z"
+            d="M 24 12 L 1416 12 L 1428 24 L 1428 876 L 1416 888 L 24 888 L 12 876 L 12 24 Z"
             stroke="#2CAAFF"
             stroke-width="0.85"
-            stroke-opacity="0.22"
+            stroke-opacity="0.2"
           />
 
           <!-- Esquina Superior Izquierda PCB -->
-          <g opacity="0.78">
-            <path d="M 12 112 L 58 112 L 88 82 L 172 82 L 196 58 L 278 58" stroke="#2CAAFF" stroke-width="1.15" stroke-opacity="0.45" />
-            <path d="M 12 128 L 50 128 L 80 98 L 150 98 L 170 78" stroke="#00D9A4" stroke-width="0.9" stroke-opacity="0.38" />
-            <circle cx="278" cy="58" r="3" fill="#030817" stroke="#2CAAFF" stroke-width="1.2" />
-            <circle cx="170" cy="78" r="2.5" fill="#030817" stroke="#00D9A4" stroke-width="1.1" />
-            <text x="288" y="61" fill="#2CAAFF" fill-opacity="0.52" font-family="monospace" font-size="8" letter-spacing="1.3">
+          <g opacity="0.72">
+            <path d="M 12 96 L 54 96 L 78 72 L 164 72 L 184 52 L 262 52" stroke="#2CAAFF" stroke-width="1.1" stroke-opacity="0.42" />
+            <circle cx="262" cy="52" r="2.8" fill="#030817" stroke="#2CAAFF" stroke-width="1.2" />
+            <text x="272" y="55" fill="#2CAAFF" fill-opacity="0.5" font-family="monospace" font-size="7.5" letter-spacing="1.2">
               SYS://ORBITAL-I · BUS-A0
             </text>
           </g>
 
           <!-- Esquina Superior Derecha PCB -->
-          <g opacity="0.78">
-            <path d="M 1428 112 L 1382 112 L 1352 82 L 1268 82 L 1244 58 L 1162 58" stroke="#2CAAFF" stroke-width="1.15" stroke-opacity="0.45" />
-            <path d="M 1428 128 L 1390 128 L 1360 98 L 1290 98 L 1270 78" stroke="#FFD584" stroke-width="0.9" stroke-opacity="0.38" />
-            <circle cx="1162" cy="58" r="3" fill="#030817" stroke="#2CAAFF" stroke-width="1.2" />
-            <circle cx="1270" cy="78" r="2.5" fill="#030817" stroke="#FFD584" stroke-width="1.1" />
-            <text x="1152" y="61" text-anchor="end" fill="#FFD584" fill-opacity="0.52" font-family="monospace" font-size="8" letter-spacing="1.3">
-              TELEMETRY: LOCKED · ΔV 7.8 KM/S
-            </text>
-          </g>
-
-          <!-- Esquinas Inferiores PCB -->
           <g opacity="0.72">
-            <path d="M 12 786 L 58 786 L 88 816 L 174 816 L 198 840 L 290 840" stroke="#00D9A4" stroke-width="1.1" stroke-opacity="0.42" />
-            <circle cx="290" cy="840" r="3" fill="#030817" stroke="#00D9A4" stroke-width="1.2" />
-            <text x="34" y="870" fill="#00D9A4" fill-opacity="0.5" font-family="monospace" font-size="8" letter-spacing="1.3">
-              LAT 14.6349° N // LON 90.5069° W · GT-CTRL
-            </text>
-
-            <path d="M 1428 786 L 1382 786 L 1352 816 L 1266 816 L 1242 840 L 1150 840" stroke="#2CAAFF" stroke-width="1.1" stroke-opacity="0.42" />
-            <circle cx="1150" cy="840" r="3" fill="#030817" stroke="#2CAAFF" stroke-width="1.2" />
-            <text x="1406" y="870" text-anchor="end" fill="#F8FAFC" fill-opacity="0.45" font-family="monospace" font-size="8" letter-spacing="1.3">
-              OPTICAL CHALK LAYER // REV 4.2 · 1:1
+            <path d="M 1428 96 L 1386 96 L 1362 72 L 1276 72 L 1256 52 L 1178 52" stroke="#2CAAFF" stroke-width="1.1" stroke-opacity="0.42" />
+            <circle cx="1178" cy="52" r="2.8" fill="#030817" stroke="#2CAAFF" stroke-width="1.2" />
+            <text x="1168" y="55" text-anchor="end" fill="#FFD584" fill-opacity="0.5" font-family="monospace" font-size="7.5" letter-spacing="1.2">
+              TELEMETRY: LOCKED · {totalCount} NODES
             </text>
           </g>
 
-          <!-- Escalas Graduadas Vernier -->
-          <g stroke="#F8FAFC" stroke-opacity="0.24" stroke-width="0.75">
-            <path d="M 20 170 L 20 730 M 20 200 L 28 200 M 20 260 L 32 260 M 20 320 L 28 320 M 20 380 L 28 380 M 20 440 L 32 440 M 20 500 L 28 500 M 20 560 L 28 560 M 20 620 L 32 620 M 20 680 L 28 680" />
-            <path d="M 1420 170 L 1420 730 M 1420 200 L 1412 200 M 1420 260 L 1408 260 M 1420 320 L 1412 320 M 1420 380 L 1412 380 M 1420 440 L 1408 440 M 1420 500 L 1412 500 M 1420 560 L 1412 560 M 1420 620 L 1408 620 M 1420 680 L 1412 680" />
+          <!-- Anillos de Radar Orbital -->
+          <g stroke="rgba(44, 170, 255, 0.07)" stroke-width="1">
+            <circle cx="720" cy="485" r="190" stroke-dasharray="4 8" />
+            <circle cx="720" cy="485" r="340" />
+            <circle cx="720" cy="485" r="480" stroke-dasharray="2 12" />
           </g>
 
-          <!-- Anillos de Radar Orbital Sutiles -->
-          <g stroke="rgba(44, 170, 255, 0.08)" stroke-width="1">
-            <circle cx="720" cy="485" r="185" stroke-dasharray="4 8" />
-            <circle cx="720" cy="485" r="325" />
-            <circle cx="720" cy="485" r="465" stroke-dasharray="2 12" />
-          </g>
-
-          <!-- Miras de Calibración (+ Reticles) -->
-          <use href="#tech-reticle" x="108" y="180" />
-          <use href="#tech-reticle" x="1332" y="180" />
+          <use href="#tech-reticle" x="360" y="485" />
           <use href="#tech-reticle" x="720" y="485" />
-          <use href="#tech-reticle" x="450" y="485" />
-          <use href="#tech-reticle" x="990" y="485" />
+          <use href="#tech-reticle" x="1080" y="485" />
 
-          <!-- Red de Trayectoria Orbital Continua y Punteada entre los 10 Campers -->
+          <!-- Red de Trayectoria Orbital Serpenteante por las filas y columnas de la promoción -->
           <path
             class="constellation-link"
-            d="M 920 100
-               C 780 140, 310 130, 185 310
-               C 275 344, 365 278, 452 310
-               C 542 344, 630 278, 720 310
-               C 810 344, 898 278, 988 310
-               C 1078 344, 1165 278, 1255 310
-               C 1345 355, 1345 605, 1255 660
-               C 1165 694, 1078 628, 988 660
-               C 898 694, 810 628, 720 660
-               C 630 694, 542 628, 452 660
-               C 365 694, 275 628, 185 660"
+            d={orbitalSerpentinePath}
             stroke="url(#orbital-chalk-grad)"
-            stroke-width="1.35"
-          />
-          <path
-            class="constellation-link constellation-link--cross"
-            d="M 185 310 C 145 445, 145 525, 185 660
-               M 452 310 C 482 445, 422 525, 452 660
-               M 720 310 C 750 445, 690 525, 720 660
-               M 988 310 C 1018 445, 958 525, 988 660"
+            stroke-width={density === "standard" ? "1.35" : "0.95"}
           />
 
-          <!-- Nodos de Acople Orbital N-01 .. N-10 -->
-          <g opacity="0.65">
-            <use href="#camper-orbital-node" x="185" y="310" />
-            <use href="#camper-orbital-node" x="452" y="310" />
-            <use href="#camper-orbital-node" x="720" y="310" />
-            <use href="#camper-orbital-node" x="988" y="310" />
-            <use href="#camper-orbital-node" x="1255" y="310" />
-            <use href="#camper-orbital-node" x="185" y="660" />
-            <use href="#camper-orbital-node" x="452" y="660" />
-            <use href="#camper-orbital-node" x="720" y="660" />
-            <use href="#camper-orbital-node" x="988" y="660" />
-            <use href="#camper-orbital-node" x="1255" y="660" />
+          <g opacity={density === "standard" ? "0.65" : "0.42"}>
+            {orbitalPoints.map((pt) => (
+              <use href="#camper-orbital-node" x={pt.x} y={pt.y} />
+            ))}
           </g>
         </svg>
 
@@ -313,24 +325,23 @@ const DOODLE_OPTIONS = [
 
         <!-- ZONA 1: CABECERA CALIGRÁFICA ÓPTICA + TRANSBORDADOR EN TIZA TÉCNICA -->
         <header class="board-header" data-board-header>
-          <!-- Sello de misión dibujado en tiza óptica a la izquierda -->
           <div class="board-header__left">
             <a class="board-seal-link" href="/graduaciones/" title="Ver todas las pizarras de graduación">
-              <svg class="board-seal-svg" viewBox="0 0 215 74" fill="none" aria-hidden="true">
+              <svg class="board-seal-svg" viewBox="0 0 215 68" fill="none" aria-hidden="true">
                 <path
                   pathLength="1"
                   class="chalk-header-stroke"
-                  d="M14 20 Q 107 6, 200 18"
+                  d="M14 16 Q 107 4, 200 14"
                   stroke="#2CAAFF"
-                  stroke-width="2.1"
+                  stroke-width="2"
                   stroke-linecap="round"
                 />
                 <path
                   pathLength="1"
                   class="chalk-header-stroke"
-                  d="M18 58 Q 107 70, 196 55"
+                  d="M18 54 Q 107 64, 196 52"
                   stroke="#00D9A4"
-                  stroke-width="1.9"
+                  stroke-width="1.8"
                   stroke-linecap="round"
                 />
               </svg>
@@ -341,54 +352,51 @@ const DOODLE_OPTIONS = [
             </a>
           </div>
 
-          <!-- Título caligráfico central + arco punteado + transbordador/avión orbital en tiza óptica -->
           <div class="board-header__center">
-            <svg class="board-header__arc" viewBox="0 0 760 88" fill="none" aria-hidden="true">
+            <svg class="board-header__arc" viewBox="0 0 760 72" fill="none" aria-hidden="true">
               <path
                 pathLength="1"
                 class="chalk-header-stroke"
-                d="M22 68 C 155 10, 470 8, 636 42"
+                d="M22 56 C 155 8, 470 6, 636 34"
                 stroke="#2CAAFF"
-                stroke-width="2.3"
+                stroke-width="2.1"
                 stroke-linecap="round"
                 stroke-dasharray="7 8"
               />
-              <!-- Transbordador / Avión espacial en tiza óptica al extremo de la órbita -->
-              <g class="chalk-paper-plane" transform="translate(642, 16) rotate(6)">
+              <g class="chalk-paper-plane" transform="translate(642, 10) rotate(6)">
                 <path
                   pathLength="1"
                   class="chalk-header-stroke"
-                  d="M2 20 L52 4 L30 42 L20 26 L2 20 Z"
+                  d="M2 18 L48 3 L28 38 L18 23 L2 18 Z"
                   stroke="#F8FAFC"
-                  stroke-width="2.4"
+                  stroke-width="2.2"
                   stroke-linejoin="round"
                 />
                 <path
                   pathLength="1"
                   class="chalk-header-stroke"
-                  d="M52 4 L20 26 L22 39"
+                  d="M48 3 L18 23 L20 35"
                   stroke="#00D9A4"
-                  stroke-width="2.1"
+                  stroke-width="1.9"
                   stroke-linejoin="round"
                 />
-                <text x="58" y="14" fill="#FFD584" font-family="monospace" font-size="9" letter-spacing="1">
+                <text x="54" y="13" fill="#FFD584" font-family="monospace" font-size="8.5" letter-spacing="1">
                   α=14.2°
                 </text>
               </g>
-              <!-- Destellos de calibración en tiza -->
               <path
                 pathLength="1"
                 class="chalk-header-stroke"
-                d="M92 22 l3 -7 l3 7 l7 3 l-7 3 l-3 7 l-3 -7 l-7 -3 Z"
+                d="M92 18 l3 -6 l3 6 l6 3 l-6 3 l-3 6 l-3 -6 l-6 -3 Z"
                 stroke="#FFD584"
-                stroke-width="1.6"
+                stroke-width="1.5"
               />
               <path
                 pathLength="1"
                 class="chalk-header-stroke"
-                d="M542 15 l2.5 -6 l2.5 6 l6 2.5 l-6 2.5 l-2.5 6 l-2.5 -6 l-6 -2.5 Z"
+                d="M542 12 l2.5 -5 l2.5 5 l5 2.5 l-5 2.5 l-2.5 5 l-2.5 -5 l-5 -2.5 Z"
                 stroke="#00D9A4"
-                stroke-width="1.6"
+                stroke-width="1.5"
               />
             </svg>
 
@@ -400,16 +408,15 @@ const DOODLE_OPTIONS = [
             </p>
           </div>
 
-          <!-- Telemetría de estado de trazado en vivo -->
           <div class="board-header__right">
             <div class="board-chalk-date">
-              <svg class="board-date-svg" viewBox="0 0 220 74" fill="none" aria-hidden="true">
+              <svg class="board-date-svg" viewBox="0 0 220 68" fill="none" aria-hidden="true">
                 <path
                   pathLength="1"
                   class="chalk-header-stroke"
-                  d="M12 18 C 72 8, 148 8, 208 20 C 204 40, 206 54, 202 60 C 144 68, 70 66, 14 58 Z"
+                  d="M12 15 C 72 6, 148 6, 208 16 C 204 36, 206 48, 202 54 C 144 62, 70 60, 14 52 Z"
                   stroke="#2CAAFF"
-                  stroke-width="1.9"
+                  stroke-width="1.8"
                   stroke-dasharray="6 5"
                 />
               </svg>
@@ -421,7 +428,7 @@ const DOODLE_OPTIONS = [
           </div>
         </header>
 
-        <!-- ZONA 2: COLLAGE ASIMÉTRICO 5x2 DE POLAROIDS TECNOLÓGICAS + MARCOS HÍBRIDOS EN TIZA ÓPTICA -->
+        <!-- ZONA 2: MATRIZ ADAPTATIVA (10, 50 o 100 ESTUDIANTES) CON ZOOM ÓPTICO Y LUPA HOLOGRÁFICA 3D -->
         {readyEntries.length === 0 ? (
           <div class="board-empty">
             <h2>Esta Smart Lightboard está lista para recibir el primer recuerdo</h2>
@@ -431,219 +438,213 @@ const DOODLE_OPTIONS = [
             </button>
           </div>
         ) : (
-          <div
-            class="board-collage"
-            style={`--camper-count: ${readyEntries.length};`}
-            data-board-grid
-          >
-            {readyEntries.map((entry, index) => {
-              const photoSrc = graduationPhotoPublicUrl(entry.photoUrl);
-              const doodleSvg = DOODLE_PATHS[entry.doodle] || DOODLE_PATHS.cohete;
-              const slot = COLLAGE_SLOTS[index % COLLAGE_SLOTS.length];
-              const tilt = entry.tilt ?? slot.tilt;
-              const frameStyle = entry.frameStyle || (["polaroid", "doble-trazo", "sello-puntos", "esquinas-tech"] as const)[index % 4];
-              const nodeCode = String(index + 1).padStart(2, "0");
-              return (
-                <article
-                  class:list={[
-                    "camper-node",
-                    `camper-node--${frameStyle}`,
-                    highlightCamper === entry.id && "is-highlighted",
-                    myEntry?.id === entry.id && "is-mine",
-                  ]}
-                  style={`--ox: ${slot.ox}; --oy: ${slot.oy}; --card-tilt: ${tilt}deg; --card-index: ${index};`}
-                  data-camper-card
-                  data-entry-id={entry.id}
-                  data-index={index}
-                  data-name={entry.student?.fullName || `Camper ${index + 1}`}
-                  data-role={entry.roleTitle || "Camper Graduado"}
-                  data-tagline={entry.tagline || "Primer despliegue en vivo"}
-                  data-message={entry.message}
-                  data-photo={photoSrc}
-                >
-                  <!-- CONTENEDOR DE LA FOTOGRAFÍA POLAROID + MARCO HÍBRIDO EN TIZA ÓPTICA Y BLUEPRINT -->
-                  <div class="camper-node__photo-stage" data-tilt-target>
-                    {frameStyle === "doble-trazo" ? (
-                      <svg class="camper-node__chalk-frame" viewBox="0 0 240 290" fill="none" preserveAspectRatio="none" aria-hidden="true">
-                        <path
-                          pathLength="1"
-                          class="chalk-stroke chalk-stroke--inner"
-                          d="M 18 17 L 214 15 L 229 30 L 227 278 L 31 279 L 17 265 Z"
-                        />
-                        <path
-                          pathLength="1"
-                          class="chalk-stroke chalk-stroke--outer"
-                          d="M 12 24 L 26 11 L 223 12 L 224 262 L 210 274 L 13 273 Z"
-                        />
-                        <path
-                          pathLength="1"
-                          class="chalk-stroke chalk-stroke--corners"
-                          d="M 12 24 L 18 17 M 223 12 L 229 30 M 224 262 L 227 278 M 13 273 L 31 279"
-                        />
-                        <circle cx="26" cy="11" r="2.8" fill="#030817" stroke="#2CAAFF" stroke-width="1.4" />
-                        <circle cx="223" cy="12" r="2.8" fill="#030817" stroke="#F8FAFC" stroke-width="1.4" />
-                        <circle cx="227" cy="278" r="2.8" fill="#030817" stroke="#2CAAFF" stroke-width="1.4" />
-                        <circle cx="13" cy="273" r="2.8" fill="#030817" stroke="#F8FAFC" stroke-width="1.4" />
-                        <text x="32" y="8" fill="#2CAAFF" fill-opacity="0.85" font-family="monospace" font-size="7" letter-spacing="1.2">
-                          NODE-LINK // #{nodeCode}
-                        </text>
-                      </svg>
-                    ) : frameStyle === "sello-puntos" ? (
-                      <svg class="camper-node__chalk-frame" viewBox="0 0 240 290" fill="none" preserveAspectRatio="none" aria-hidden="true">
-                        <path
-                          pathLength="1"
-                          class="chalk-stroke chalk-stroke--inner"
-                          d="M 20 12 L 112 12 A 8 8 0 0 0 128 12 L 220 12 L 228 20 L 228 137 A 8 8 0 0 0 228 153 L 228 270 L 220 278 L 128 278 A 8 8 0 0 0 112 278 L 20 278 L 12 270 L 12 153 A 8 8 0 0 0 12 137 L 12 20 Z"
-                        />
-                        <rect
-                          pathLength="1"
-                          class="chalk-stroke chalk-stroke--outer"
-                          x="15"
-                          y="15"
-                          width="210"
-                          height="260"
-                          rx="4"
-                        />
-                        <text x="120" y="8" text-anchor="middle" fill="#00D9A4" fill-opacity="0.85" font-family="monospace" font-size="7" letter-spacing="1.4">
-                          LED-MATRIX // N-{nodeCode}
-                        </text>
-                      </svg>
-                    ) : frameStyle === "esquinas-tech" ? (
-                      <svg class="camper-node__chalk-frame" viewBox="0 0 240 290" fill="none" preserveAspectRatio="none" aria-hidden="true">
-                        <path
-                          pathLength="1"
-                          class="chalk-stroke chalk-stroke--outer"
-                          d="M 16 16 L 224 16 L 224 274 L 16 274 Z"
-                        />
-                        <path
-                          pathLength="1"
-                          class="chalk-stroke chalk-stroke--corners"
-                          d="M 10 56 L 10 20 L 20 10 L 62 10
-                             M 178 10 L 220 10 L 230 20 L 230 56
-                             M 230 234 L 230 270 L 220 280 L 178 280
-                             M 62 280 L 20 280 L 10 270 L 10 234"
-                        />
-                        <path
-                          pathLength="1"
-                          class="chalk-stroke chalk-stroke--inner"
-                          d="M 10 95 L 10 195 M 6 145 L 16 145 M 230 95 L 230 195 M 224 145 L 234 145"
-                        />
-                        <text x="24" y="8" fill="#FFD584" fill-opacity="0.9" font-family="monospace" font-size="7" letter-spacing="1.2">
-                          HUD-LOCK // Δ{nodeCode}
-                        </text>
-                      </svg>
-                    ) : (
-                      <svg class="camper-node__chalk-frame" viewBox="0 0 240 290" fill="none" preserveAspectRatio="none" aria-hidden="true">
-                        <path
-                          pathLength="1"
-                          class="chalk-stroke chalk-stroke--outer"
-                          d="M 14 13 C 85 11, 155 12, 226 13 C 228 98, 227 190, 226 277 C 155 279, 85 278, 14 277 C 12 190, 13 98, 14 13 Z"
-                        />
-                        <path
-                          pathLength="1"
-                          class="chalk-stroke chalk-stroke--inner"
-                          d="M 18 17 L 222 16 L 223 273 L 17 274 Z"
-                        />
-                        <path
-                          pathLength="1"
-                          class="chalk-stroke chalk-stroke--corners"
-                          d="M 2 13 L 10 13 M 14 2 L 14 10
-                             M 230 13 L 238 13 M 226 2 L 226 10
-                             M 2 277 L 10 277 M 14 280 L 14 288
-                             M 230 277 L 238 277 M 226 280 L 226 288"
-                        />
-                        <text x="20" y="9" fill="#F8FAFC" fill-opacity="0.65" font-family="monospace" font-size="7" letter-spacing="1.2">
-                          CROP://{nodeCode}.A · 1:1
-                        </text>
-                      </svg>
-                    )}
-
-                    <!-- Papel Polaroid físico-tecnológico con cinta óptica y sello holográfico -->
-                    <div class="polaroid-paper" data-open-spotlight>
-                      <span class="polaroid-tape" aria-hidden="true"></span>
-                      <span class="polaroid-sheen" aria-hidden="true"></span>
-                      <span class="polaroid-chip-id" aria-hidden="true">
-                        <i></i>CAMPER // {nodeCode}
-                      </span>
-                      <span class="polaroid-holo-seal" aria-hidden="true" title="Sello Holográfico Campuslands"></span>
-
-                      <div class="polaroid-photo">
-                        <img
-                          class="polaroid-photo__real"
-                          src={photoSrc}
-                          alt={`Fotografía de graduación de ${entry.student?.fullName || "Camper"}`}
-                          loading="eager"
-                        />
-                        <!-- Boceto en tiza óptica cian que aparece primero durante el dibujo en vivo -->
-                        <img
-                          class="polaroid-photo__sketch"
-                          src={photoSrc}
-                          alt=""
-                          aria-hidden="true"
-                          loading="eager"
-                        />
-                        <!-- Haz de escaneo láser (Scanline Sweep) al revelar la foto real -->
-                        <span class="polaroid-photo__scanline" aria-hidden="true"></span>
-                        <svg class="polaroid-photo__hatch" viewBox="0 0 220 220" fill="none" aria-hidden="true">
+          <div class="board-zoom-stage" data-zoom-stage>
+            <div
+              class="board-collage"
+              style={`--camper-count: ${readyEntries.length};`}
+              data-board-grid
+            >
+              {readyEntries.map((entry, index) => {
+                const photoSrc = graduationPhotoPublicUrl(entry.photoUrl);
+                const doodleSvg = DOODLE_PATHS[entry.doodle] || DOODLE_PATHS.cohete;
+                const slot = COLLAGE_SLOTS[index % COLLAGE_SLOTS.length];
+                const tilt = density === "standard" ? (entry.tilt ?? slot.tilt) : slot.tilt;
+                const frameStyle =
+                  entry.frameStyle || (["polaroid", "doble-trazo", "sello-puntos", "esquinas-tech"] as const)[index % 4];
+                const nodeCode = String(index + 1).padStart(2, "0");
+                const rowIndex = Math.floor(index / gridCols);
+                const isBottomRow = gridRows > 2 && rowIndex >= gridRows - 1;
+                const colIndex = index % gridCols;
+                const isLeftEdge = colIndex === 0;
+                const isRightEdge = colIndex === gridCols - 1;
+                return (
+                  <article
+                    class:list={[
+                      "camper-node",
+                      `camper-node--${frameStyle}`,
+                      isBottomRow && "is-bottom-row",
+                      isLeftEdge && "is-left-edge",
+                      isRightEdge && "is-right-edge",
+                      highlightCamper === entry.id && "is-highlighted",
+                      myEntry?.id === entry.id && "is-mine",
+                    ]}
+                    style={`--ox: ${slot.ox}; --oy: ${slot.oy}; --card-tilt: ${tilt}deg; --card-index: ${index};`}
+                    data-camper-card
+                    data-entry-id={entry.id}
+                    data-index={index}
+                    data-code={nodeCode}
+                    data-name={entry.student?.fullName || `Camper ${index + 1}`}
+                    data-role={entry.roleTitle || "Camper Graduado"}
+                    data-tagline={entry.tagline || "Primer despliegue en vivo"}
+                    data-message={entry.message}
+                    data-photo={photoSrc}
+                  >
+                    <!-- CONTENEDOR DE LA FOTOGRAFÍA POLAROID + MARCO HÍBRIDO EN TIZA ÓPTICA -->
+                    <div class="camper-node__photo-stage" data-tilt-target>
+                      {frameStyle === "doble-trazo" ? (
+                        <svg class="camper-node__chalk-frame" viewBox="0 0 240 290" fill="none" preserveAspectRatio="none" aria-hidden="true">
                           <path
                             pathLength="1"
-                            class="chalk-stroke chalk-stroke--hatch"
-                            d="M16 40 L72 16 M16 94 L136 16 M16 154 L198 16 M22 204 L204 44 M78 204 L204 108 M138 204 L204 166"
+                            class="chalk-stroke chalk-stroke--inner"
+                            d="M 18 17 L 214 15 L 229 30 L 227 278 L 31 279 L 17 265 Z"
+                          />
+                          <path
+                            pathLength="1"
+                            class="chalk-stroke chalk-stroke--outer"
+                            d="M 12 24 L 26 11 L 223 12 L 224 262 L 210 274 L 13 273 Z"
+                          />
+                          <circle cx="26" cy="11" r="3" fill="#030817" stroke="#2CAAFF" stroke-width="1.5" />
+                          <circle cx="223" cy="12" r="3" fill="#030817" stroke="#F8FAFC" stroke-width="1.5" />
+                          <circle cx="227" cy="278" r="3" fill="#030817" stroke="#2CAAFF" stroke-width="1.5" />
+                          <circle cx="13" cy="273" r="3" fill="#030817" stroke="#F8FAFC" stroke-width="1.5" />
+                        </svg>
+                      ) : frameStyle === "sello-puntos" ? (
+                        <svg class="camper-node__chalk-frame" viewBox="0 0 240 290" fill="none" preserveAspectRatio="none" aria-hidden="true">
+                          <path
+                            pathLength="1"
+                            class="chalk-stroke chalk-stroke--inner"
+                            d="M 20 12 L 112 12 A 8 8 0 0 0 128 12 L 220 12 L 228 20 L 228 137 A 8 8 0 0 0 228 153 L 228 270 L 220 278 L 128 278 A 8 8 0 0 0 112 278 L 20 278 L 12 270 L 12 153 A 8 8 0 0 0 12 137 L 12 20 Z"
+                          />
+                          <rect
+                            pathLength="1"
+                            class="chalk-stroke chalk-stroke--outer"
+                            x="15"
+                            y="15"
+                            width="210"
+                            height="260"
+                            rx="4"
                           />
                         </svg>
+                      ) : frameStyle === "esquinas-tech" ? (
+                        <svg class="camper-node__chalk-frame" viewBox="0 0 240 290" fill="none" preserveAspectRatio="none" aria-hidden="true">
+                          <path
+                            pathLength="1"
+                            class="chalk-stroke chalk-stroke--outer"
+                            d="M 16 16 L 224 16 L 224 274 L 16 274 Z"
+                          />
+                          <path
+                            pathLength="1"
+                            class="chalk-stroke chalk-stroke--corners"
+                            d="M 10 58 L 10 20 L 20 10 L 64 10
+                               M 176 10 L 220 10 L 230 20 L 230 58
+                               M 230 232 L 230 270 L 220 280 L 176 280
+                               M 64 280 L 20 280 L 10 270 L 10 232"
+                          />
+                        </svg>
+                      ) : (
+                        <svg class="camper-node__chalk-frame" viewBox="0 0 240 290" fill="none" preserveAspectRatio="none" aria-hidden="true">
+                          <path
+                            pathLength="1"
+                            class="chalk-stroke chalk-stroke--outer"
+                            d="M 14 13 C 85 11, 155 12, 226 13 C 228 98, 227 190, 226 277 C 155 279, 85 278, 14 277 C 12 190, 13 98, 14 13 Z"
+                          />
+                          <path
+                            pathLength="1"
+                            class="chalk-stroke chalk-stroke--inner"
+                            d="M 18 17 L 222 16 L 223 273 L 17 274 Z"
+                          />
+                          <path
+                            pathLength="1"
+                            class="chalk-stroke chalk-stroke--corners"
+                            d="M 2 13 L 10 13 M 14 2 L 14 10
+                               M 230 13 L 238 13 M 226 2 L 226 10
+                               M 2 277 L 10 277 M 14 280 L 14 288
+                               M 230 277 L 238 277 M 226 280 L 226 288"
+                          />
+                        </svg>
+                      )}
 
-                        <button
-                          type="button"
-                          class="polaroid-redraw-btn"
-                          data-redraw-card
-                          title="Trazar de nuevo este recuerdo"
-                        >
-                          Trazar de nuevo
-                        </button>
+                      <!-- Papel Polaroid físico-tecnológico con cinta óptica y sello holográfico -->
+                      <div class="polaroid-paper" data-open-spotlight>
+                        <span class="polaroid-tape" aria-hidden="true"></span>
+                        <span class="polaroid-sheen" aria-hidden="true"></span>
+                        <span class="polaroid-chip-id" aria-hidden="true">
+                          <i></i>#{nodeCode}
+                        </span>
+                        <span class="polaroid-holo-seal" aria-hidden="true"></span>
+
+                        <div class="polaroid-photo">
+                          <img
+                            class="polaroid-photo__real"
+                            src={photoSrc}
+                            alt={`Fotografía de graduación de ${entry.student?.fullName || "Camper"}`}
+                            loading="eager"
+                          />
+                          <img
+                            class="polaroid-photo__sketch"
+                            src={photoSrc}
+                            alt=""
+                            aria-hidden="true"
+                            loading="eager"
+                          />
+                          <span class="polaroid-photo__scanline" aria-hidden="true"></span>
+                          <svg class="polaroid-photo__hatch" viewBox="0 0 220 220" fill="none" aria-hidden="true">
+                            <path
+                              pathLength="1"
+                              class="chalk-stroke chalk-stroke--hatch"
+                              d="M16 40 L72 16 M16 94 L136 16 M16 154 L198 16 M22 204 L204 44 M78 204 L204 108 M138 204 L204 166"
+                            />
+                          </svg>
+
+                          <button
+                            type="button"
+                            class="polaroid-redraw-btn"
+                            data-redraw-card
+                            title="Trazar de nuevo este recuerdo"
+                            aria-label="Trazar de nuevo este recuerdo"
+                          >
+                            ↻
+                          </button>
+                        </div>
+
+                        <div class="polaroid-caption">
+                          <strong class="polaroid-caption__name">{entry.student?.fullName}</strong>
+                          <small class="polaroid-caption__role">{entry.roleTitle || "CodeUp · Campuslands"}</small>
+                        </div>
                       </div>
 
-                      <!-- Pie del papel Polaroid con el nombre manuscrito y rol técnico -->
-                      <div class="polaroid-caption">
-                        <strong class="polaroid-caption__name">{entry.student?.fullName}</strong>
-                        <small class="polaroid-caption__role">{entry.roleTitle || "CodeUp · Campuslands"}</small>
+                      <svg
+                        class="camper-node__doodle"
+                        viewBox="0 0 56 56"
+                        fill="none"
+                        aria-hidden="true"
+                        set:html={doodleSvg}
+                      />
+                    </div>
+
+                    <!-- ANOTACIÓN MANUSCRITA EN TIZA ÓPTICA SOBRE EL CRISTAL + LUPA HOLOGRÁFICA 3D EN HOVER -->
+                    <div class="camper-node__chalk-writing">
+                      <div class="camper-node__tag-line">
+                        <svg class="camper-node__arrow" viewBox="0 0 46 28" fill="none" aria-hidden="true">
+                          <path
+                            pathLength="1"
+                            class="chalk-stroke chalk-stroke--arrow"
+                            d="M36 24 C 20 24, 12 16, 12 4 M6 10 L12 3 L19 10"
+                          />
+                        </svg>
+                        <span class="camper-node__tagline" data-card-tagline>{entry.tagline}</span>
                       </div>
+                      <p class="camper-node__message">
+                        <span class="camper-node__message-text" data-card-message>{entry.message}</span>
+                        <span class="camper-node__cursor" data-card-cursor hidden aria-hidden="true">|</span>
+                      </p>
                     </div>
-
-                    <!-- Doodle tecnológico dibujado en tiza luminosa en la esquina exterior -->
-                    <svg
-                      class="camper-node__doodle"
-                      viewBox="0 0 56 56"
-                      fill="none"
-                      aria-hidden="true"
-                      set:html={doodleSvg}
-                    />
-                  </div>
-
-                  <!-- ANOTACIÓN MANUSCRITA EN TIZA ÓPTICA DIRECTAMENTE SOBRE EL CRISTAL + FLECHA CURVA -->
-                  <div class="camper-node__chalk-writing">
-                    <div class="camper-node__tag-line">
-                      <svg class="camper-node__arrow" viewBox="0 0 46 28" fill="none" aria-hidden="true">
-                        <path
-                          pathLength="1"
-                          class="chalk-stroke chalk-stroke--arrow"
-                          d="M36 24 C 20 24, 12 16, 12 4 M6 10 L12 3 L19 10"
-                        />
-                      </svg>
-                      <span class="camper-node__tagline" data-card-tagline>{entry.tagline}</span>
-                    </div>
-                    <p class="camper-node__message">
-                      <span class="camper-node__message-text" data-card-message>{entry.message}</span>
-                      <span class="camper-node__cursor" data-card-cursor hidden aria-hidden="true">|</span>
-                    </p>
-                  </div>
-                </article>
-              );
-            })}
+                  </article>
+                );
+              })}
+            </div>
           </div>
         )}
 
-        <!-- DOCK MAGNÉTICO INFERIOR CON ESTILETES DE TIZA LÁSER Y BORRADOR ÓPTICO -->
+        <!-- DOCK MAGNÉTICO INFERIOR CON LECTOR DE TELEMETRÍA EN TIZA EN VIVO + ESTILETES LÁSER -->
         <div class="chalk-ledge" aria-hidden="true">
+          <div class="chalk-ledge__ticker" data-dock-ticker>
+            <span class="chalk-ledge__ticker-badge" data-ticker-code>GRAD.01</span>
+            <strong class="chalk-ledge__ticker-name" data-ticker-name>Cohorte Orbital I</strong>
+            <span class="chalk-ledge__ticker-msg" data-ticker-msg>
+              Pasa el cursor sobre cualquier fotografía para ampliar su dedicatoria en 3D o haz clic para abrirla en ceremonia.
+            </span>
+          </div>
           <div class="chalk-ledge__groove">
             <span class="chalk-piece chalk-piece--white"></span>
             <span class="chalk-piece chalk-piece--cream"></span>
@@ -665,11 +666,33 @@ const DOODLE_OPTIONS = [
         <div class="fab-menu__header">
           <div>
             <strong>Smart Lightboard · {graduation.code}</strong>
-            <small>{readyEntries.length} recuerdos conectados en órbita</small>
+            <small>{readyEntries.length} graduandos en matriz {gridCols}×{gridRows}</small>
           </div>
           <span class="fab-menu__progress">
             <i data-status-progress style="width: 100%"></i>
           </span>
+        </div>
+
+        <!-- Buscador rápido entre los 50-100 graduandos -->
+        <label class="fab-search">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" />
+          </svg>
+          <input
+            type="search"
+            placeholder={`Buscar entre los ${readyEntries.length} graduandos o #01…`}
+            data-camper-search
+          />
+        </label>
+
+        <!-- Zoom óptico sobre el cristal para inspeccionar promociones de 50-100 alumnos -->
+        <div class="fab-rhythm" role="group" aria-label="Zoom óptico de pizarra">
+          <span>Zoom óptico</span>
+          <div class="fab-rhythm__pills">
+            <button type="button" class="is-active" data-zoom="1">100%</button>
+            <button type="button" data-zoom="1.65">165%</button>
+            <button type="button" data-zoom="2.25">225%</button>
+          </div>
         </div>
 
         <!-- 1. Trazar pizarra en vivo + selector de ritmo -->
@@ -910,9 +933,9 @@ const DOODLE_OPTIONS = [
 
             {readyEntries.length > 0 && (
               <div class="camper-demo-picker">
-                <span class="camper-demo-picker__title">Prueba rápida (10 campers de esta cohorte · clave Campus2026!):</span>
+                <span class="camper-demo-picker__title">Prueba rápida (campers en local · clave Campus2026!):</span>
                 <div class="camper-demo-picker__list">
-                  {readyEntries.map((entry) => (
+                  {readyEntries.slice(0, 12).map((entry) => (
                     <button
                       type="button"
                       class="camper-demo-pill"
@@ -966,11 +989,18 @@ const DOODLE_OPTIONS = [
     if (!root) return;
 
     const slate = root.querySelector<HTMLElement>("[data-chalk-slate]");
+    const zoomStage = root.querySelector<HTMLElement>("[data-zoom-stage]");
+    const boardGrid = root.querySelector<HTMLElement>("[data-board-grid]");
     const header = root.querySelector<HTMLElement>("[data-board-header]");
     const pen = root.querySelector<HTMLElement>("[data-chalk-pen]");
     const statusText = root.querySelector<HTMLElement>("[data-status-text]");
     const statusProgress = root.querySelector<HTMLElement>("[data-status-progress]");
     const cards = Array.from(root.querySelectorAll<HTMLElement>("[data-camper-card]"));
+
+    // Lector de telemetría inferior en el dock magnético
+    const tickerCode = root.querySelector<HTMLElement>("[data-ticker-code]");
+    const tickerName = root.querySelector<HTMLElement>("[data-ticker-name]");
+    const tickerMsg = root.querySelector<HTMLElement>("[data-ticker-msg]");
 
     const fabCluster = root.querySelector<HTMLElement>("[data-fab-cluster]");
     const fabTrigger = root.querySelector<HTMLButtonElement>("[data-fab-trigger]");
@@ -979,6 +1009,8 @@ const DOODLE_OPTIONS = [
     const btnReplay = root.querySelector<HTMLButtonElement>('[data-action="replay"]');
     const btnInstant = root.querySelector<HTMLButtonElement>('[data-action="instant"]');
     const speedBtns = Array.from(root.querySelectorAll<HTMLButtonElement>("[data-speed]"));
+    const zoomBtns = Array.from(root.querySelectorAll<HTMLButtonElement>("[data-zoom]"));
+    const searchInput = root.querySelector<HTMLInputElement>("[data-camper-search]");
     const btnDragMode = root.querySelector<HTMLButtonElement>('[data-action="drag-mode"]');
     const dragStateEl = root.querySelector<HTMLElement>("[data-drag-state]");
     const btnResetLayout = root.querySelector<HTMLButtonElement>('[data-action="reset-layout"]');
@@ -992,11 +1024,111 @@ const DOODLE_OPTIONS = [
     let dragMode = false;
     let freehandMode = false;
     let ceremonyTimer: number | null = null;
+    let currentZoom = 1;
+    let panX = 0;
+    let panY = 0;
+    let activeTargetCard: HTMLElement | null = null;
 
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const wait = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms / speedMultiplier));
 
-    // Onda de refracción óptica al mover el cursor sobre el cristal templado
+    function updateTicker(card: HTMLElement | null) {
+      if (!card) return;
+      activeTargetCard = card;
+      if (tickerCode) tickerCode.textContent = `#${card.dataset.code || "01"}`;
+      if (tickerName) tickerName.textContent = `${card.dataset.name || ""} · ${card.dataset.tagline || ""}`;
+      if (tickerMsg) tickerMsg.textContent = `“${card.dataset.message || ""}”`;
+    }
+
+    // Zoom óptico y paneo sobre el cristal para inspeccionar 50-100 graduandos
+    function applyZoomTransform() {
+      if (!boardGrid) return;
+      if (currentZoom <= 1.01) {
+        panX = 0;
+        panY = 0;
+      }
+      boardGrid.style.transform = `translate3d(${panX}px, ${panY}px, 0) scale(${currentZoom})`;
+      root?.classList.toggle("is-zoomed", currentZoom > 1.05);
+    }
+
+    function centerCardInZoomStage(card: HTMLElement | null) {
+      if (!boardGrid || !card || currentZoom <= 1.05) return;
+      const gridW = boardGrid.clientWidth || 1200;
+      const gridH = boardGrid.clientHeight || 700;
+      const cardCenterX = card.offsetLeft + card.offsetWidth / 2;
+      const cardCenterY = card.offsetTop + card.offsetHeight / 2;
+      const dx = cardCenterX - gridW / 2;
+      const dy = cardCenterY - gridH / 2;
+      const maxOffsetX = Math.round((currentZoom - 1) * gridW * 0.44);
+      const maxOffsetY = Math.round((currentZoom - 1) * gridH * 0.42);
+      panX = Math.max(-maxOffsetX, Math.min(maxOffsetX, Math.round(-dx * currentZoom * 0.72)));
+      panY = Math.max(-maxOffsetY, Math.min(maxOffsetY, Math.round(-dy * currentZoom * 0.68)));
+      applyZoomTransform();
+    }
+
+    zoomBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        currentZoom = Number(btn.dataset.zoom) || 1;
+        zoomBtns.forEach((b) => b.classList.toggle("is-active", b === btn));
+        if (currentZoom > 1.05 && activeTargetCard) {
+          centerCardInZoomStage(activeTargetCard);
+        } else {
+          applyZoomTransform();
+        }
+      });
+    });
+
+    // Paneo con arrastrar cuando el zoom óptico está activo (> 1x)
+    let isPanningStage = false;
+    let panStartX = 0;
+    let panStartY = 0;
+    let panOriginX = 0;
+    let panOriginY = 0;
+
+    zoomStage?.addEventListener("pointerdown", (e) => {
+      if (currentZoom <= 1.05 || dragMode || freehandMode) return;
+      if ((e.target as HTMLElement).closest("[data-redraw-card], button")) return;
+      isPanningStage = true;
+      panStartX = e.clientX;
+      panStartY = e.clientY;
+      panOriginX = panX;
+      panOriginY = panY;
+      zoomStage.setPointerCapture(e.pointerId);
+    });
+
+    zoomStage?.addEventListener("pointermove", (e) => {
+      if (!isPanningStage) return;
+      const maxOffset = Math.round((currentZoom - 1) * 450);
+      panX = Math.max(-maxOffset, Math.min(maxOffset, panOriginX + (e.clientX - panStartX)));
+      panY = Math.max(-maxOffset, Math.min(maxOffset, panOriginY + (e.clientY - panStartY)));
+      applyZoomTransform();
+    });
+
+    const stopPanStage = () => {
+      isPanningStage = false;
+    };
+    zoomStage?.addEventListener("pointerup", stopPanStage);
+    zoomStage?.addEventListener("pointercancel", stopPanStage);
+
+    // Buscador rápido entre los 50-100 graduandos
+    searchInput?.addEventListener("input", () => {
+      const q = searchInput.value.trim().toLowerCase();
+      let firstMatch: HTMLElement | null = null;
+      cards.forEach((card) => {
+        const hay = `${card.dataset.code} ${card.dataset.name} ${card.dataset.tagline} ${card.dataset.role}`.toLowerCase();
+        const matched = !q || hay.includes(q);
+        card.classList.toggle("is-dimmed", Boolean(q && !matched));
+        card.classList.toggle("is-search-match", Boolean(q && matched));
+        if (q && matched && !firstMatch) firstMatch = card;
+      });
+      if (firstMatch) {
+        updateTicker(firstMatch);
+        if (currentZoom > 1.05) {
+          centerCardInZoomStage(firstMatch);
+        }
+      }
+    });
+
     slate?.addEventListener("pointermove", (e) => {
       const rect = slate.getBoundingClientRect();
       slate.style.setProperty("--cursor-x", `${Math.round(e.clientX - rect.left)}px`);
@@ -1025,8 +1157,8 @@ const DOODLE_OPTIONS = [
       if (!pen || !slate || !target || reducedMotion) return;
       const slateRect = slate.getBoundingClientRect();
       const targetRect = target.getBoundingClientRect();
-      const x = Math.max(20, Math.min(slateRect.width - 110, targetRect.left - slateRect.left + targetRect.width * 0.52));
-      const y = Math.max(20, Math.min(slateRect.height - 50, targetRect.top - slateRect.top + targetRect.height * 0.45));
+      const x = Math.max(16, Math.min(slateRect.width - 90, targetRect.left - slateRect.left + targetRect.width * 0.52));
+      const y = Math.max(16, Math.min(slateRect.height - 40, targetRect.top - slateRect.top + targetRect.height * 0.45));
       pen.hidden = false;
       pen.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`;
     }
@@ -1045,31 +1177,42 @@ const DOODLE_OPTIONS = [
 
       msgEl.textContent = "";
       if (cursorEl) cursorEl.hidden = false;
-      const step = Math.max(3, Math.ceil(fullText.length / 26));
+      const step = Math.max(4, Math.ceil(fullText.length / 20));
       for (let i = step; i <= fullText.length; i += step) {
         if (token !== runToken) return;
         msgEl.textContent = fullText.slice(0, i);
-        await wait(20);
+        await wait(16);
       }
       msgEl.textContent = fullText;
       if (cursorEl) cursorEl.hidden = true;
     }
 
-    async function animateSingleCard(card: HTMLElement, token: number, index: number, total: number) {
+    async function animateSingleCard(card: HTMLElement, token: number, index: number, total: number, fastWave = false) {
       if (token !== runToken) return;
       const camperName = card.dataset.name || `Camper ${index + 1}`;
+      updateTicker(card);
       if (statusText) {
-        statusText.textContent = `Trazando a ${camperName} (${index + 1}/${total})…`;
+        statusText.textContent = `Trazando #${card.dataset.code || index + 1} ${camperName} (${index + 1}/${total})…`;
       }
       if (statusProgress) {
-        statusProgress.style.width = `${Math.round(((index + 0.35) / Math.max(1, total)) * 100)}%`;
+        statusProgress.style.width = `${Math.round(((index + 0.5) / Math.max(1, total)) * 100)}%`;
       }
 
       card.classList.remove("is-drawn");
       card.classList.add("is-visible", "is-drawing");
       movePenTo(card.querySelector(".camper-node__photo-stage") || card);
 
-      await wait(320);
+      if (fastWave) {
+        const msgEl = card.querySelector<HTMLElement>("[data-card-message]");
+        if (msgEl) msgEl.textContent = card.dataset.message || "";
+        await wait(240);
+        if (token !== runToken) return;
+        card.classList.remove("is-drawing");
+        card.classList.add("is-drawn");
+        return;
+      }
+
+      await wait(280);
       if (token !== runToken) return;
 
       movePenTo(card.querySelector(".camper-node__chalk-writing") || card);
@@ -1081,7 +1224,7 @@ const DOODLE_OPTIONS = [
       if (statusProgress) {
         statusProgress.style.width = `${Math.round(((index + 1) / Math.max(1, total)) * 100)}%`;
       }
-      await wait(110);
+      await wait(90);
     }
 
     function completeAllInstantly() {
@@ -1116,22 +1259,34 @@ const DOODLE_OPTIONS = [
         if (msgEl) msgEl.textContent = "";
       });
 
-      if (statusProgress) statusProgress.style.width = "5%";
+      if (statusProgress) statusProgress.style.width = "4%";
       if (statusText) statusText.textContent = "Trazando encabezado y red orbital…";
 
       void header?.offsetWidth;
       header?.classList.add("is-drawn");
       movePenTo(header);
-      await wait(520);
+      await wait(440);
       if (token !== runToken) return;
 
-      for (let i = 0; i < cards.length; i += 1) {
-        if (token !== runToken) return;
-        await animateSingleCard(cards[i], token, i, cards.length);
+      // Si hay más de 15 alumnos (ej. 50 o 100), trazamos en oleadas láser sincronizadas (~3.4s en total)
+      if (cards.length > 15) {
+        const pending: Promise<void>[] = [];
+        for (let i = 0; i < cards.length; i += 1) {
+          if (token !== runToken) return;
+          pending.push(animateSingleCard(cards[i], token, i, cards.length, true));
+          await wait(58);
+        }
+        await Promise.all(pending);
+      } else {
+        for (let i = 0; i < cards.length; i += 1) {
+          if (token !== runToken) return;
+          await animateSingleCard(cards[i], token, i, cards.length, false);
+        }
       }
 
       if (token === runToken) {
         if (pen) pen.hidden = true;
+        if (statusProgress) statusProgress.style.width = "100%";
         if (statusText) {
           statusText.textContent = `Pizarra completa: ${cards.length} graduandos`;
         }
@@ -1160,9 +1315,13 @@ const DOODLE_OPTIONS = [
       redrawBtn?.addEventListener("click", async (event) => {
         event.stopPropagation();
         const token = ++runToken;
-        await animateSingleCard(card, token, index, cards.length);
+        await animateSingleCard(card, token, index, cards.length, false);
         if (pen) pen.hidden = true;
         if (statusText) statusText.textContent = `Retrato de ${card.dataset.name} trazado de nuevo`;
+      });
+
+      card.addEventListener("pointerenter", () => {
+        updateTicker(card);
       });
 
       const stage = card.querySelector<HTMLElement>("[data-tilt-target]");
@@ -1440,7 +1599,7 @@ const DOODLE_OPTIONS = [
             setDrawerOpen(false);
             const idx = Number(myCard.dataset.index || 0);
             const token = ++runToken;
-            void animateSingleCard(myCard, token, idx, cards.length).then(() => {
+            void animateSingleCard(myCard, token, idx, cards.length, false).then(() => {
               if (pen) pen.hidden = true;
             });
           }, 650);
@@ -1479,7 +1638,7 @@ const DOODLE_OPTIONS = [
         modalImg.src = card.dataset.photo || "";
         modalImg.alt = card.dataset.name || "";
       }
-      if (modalTag) modalTag.textContent = card.dataset.tagline || "Primer despliegue en vivo";
+      if (modalTag) modalTag.textContent = `#${card.dataset.code || "01"} · ${card.dataset.tagline || ""}`;
       if (modalName) modalName.textContent = card.dataset.name || "";
       if (modalPolaroidName) modalPolaroidName.textContent = card.dataset.name || "";
       if (modalRole) modalRole.textContent = card.dataset.role || "";
@@ -1502,7 +1661,7 @@ const DOODLE_OPTIONS = [
 
     cards.forEach((card, index) => {
       card.querySelector("[data-open-spotlight]")?.addEventListener("click", (event) => {
-        if (dragMode || freehandMode) return;
+        if (dragMode || freehandMode || isPanningStage) return;
         if ((event.target as HTMLElement).closest("[data-redraw-card]")) return;
         openSpotlightAt(index);
       });
@@ -1585,7 +1744,7 @@ const DOODLE_OPTIONS = [
     position: relative;
     width: 100vw;
     min-height: 100dvh;
-    padding: clamp(6px, 0.8vw, 12px);
+    padding: clamp(5px, 0.65vw, 10px);
     background:
       radial-gradient(circle at 50% 0%, #0b1d48 0%, #040a1a 62%, #02050e 100%);
     color: var(--campus-photon);
@@ -1607,8 +1766,8 @@ const DOODLE_OPTIONS = [
     position: relative;
     width: 100%;
     height: 100%;
-    min-height: calc(100dvh - 24px);
-    padding: clamp(22px, 2.3dvh, 28px) clamp(12px, 1.3vw, 20px) clamp(14px, 1.5dvh, 20px);
+    min-height: calc(100dvh - 20px);
+    padding: clamp(19px, 2.1dvh, 24px) clamp(10px, 1vw, 16px) clamp(10px, 1.2dvh, 16px);
     border-radius: 16px;
     background:
       repeating-linear-gradient(
@@ -1643,9 +1802,9 @@ const DOODLE_OPTIONS = [
   .board-frame::after {
     content: "";
     position: absolute;
-    top: 36px;
-    bottom: 36px;
-    width: 6px;
+    top: 34px;
+    bottom: 34px;
+    width: 5px;
     pointer-events: none;
     background:
       repeating-linear-gradient(
@@ -1669,8 +1828,8 @@ const DOODLE_OPTIONS = [
 
   .board-frame__miter {
     position: absolute;
-    width: 24px;
-    height: 24px;
+    width: 22px;
+    height: 22px;
     border: 1.5px solid rgba(44, 170, 255, 0.55);
     pointer-events: none;
     z-index: 8;
@@ -1678,35 +1837,35 @@ const DOODLE_OPTIONS = [
   .board-frame__miter::after {
     content: "";
     position: absolute;
-    width: 6px;
-    height: 6px;
+    width: 5px;
+    height: 5px;
     border-radius: 50%;
     background: radial-gradient(circle, #2caaff 0%, #0a1426 65%);
     border: 1px solid rgba(186, 230, 255, 0.65);
     box-shadow: 0 0 6px rgba(44, 170, 255, 0.75);
   }
-  .board-frame__miter--tl { top: 6px; left: 6px; border-right: 0; border-bottom: 0; border-top-left-radius: 10px; }
+  .board-frame__miter--tl { top: 5px; left: 5px; border-right: 0; border-bottom: 0; border-top-left-radius: 9px; }
   .board-frame__miter--tl::after { top: 4px; left: 4px; }
-  .board-frame__miter--tr { top: 6px; right: 6px; border-left: 0; border-bottom: 0; border-top-right-radius: 10px; }
+  .board-frame__miter--tr { top: 5px; right: 5px; border-left: 0; border-bottom: 0; border-top-right-radius: 9px; }
   .board-frame__miter--tr::after { top: 4px; right: 4px; }
-  .board-frame__miter--bl { bottom: 6px; left: 6px; border-right: 0; border-top: 0; border-bottom-left-radius: 10px; }
+  .board-frame__miter--bl { bottom: 5px; left: 5px; border-right: 0; border-top: 0; border-bottom-left-radius: 9px; }
   .board-frame__miter--bl::after { bottom: 4px; left: 4px; }
-  .board-frame__miter--br { bottom: 6px; right: 6px; border-left: 0; border-top: 0; border-bottom-right-radius: 10px; }
+  .board-frame__miter--br { bottom: 5px; right: 5px; border-left: 0; border-top: 0; border-bottom-right-radius: 9px; }
   .board-frame__miter--br::after { bottom: 4px; right: 4px; }
 
   .board-frame__telemetry {
     position: absolute;
-    top: 4px;
-    left: 38px;
-    right: 38px;
-    height: 16px;
+    top: 3px;
+    left: 34px;
+    right: 34px;
+    height: 15px;
     display: flex;
     align-items: center;
     justify-content: space-between;
     font-family: "JetBrains Mono", monospace;
-    font-size: 0.56rem;
+    font-size: 0.54rem;
     font-weight: 600;
-    letter-spacing: 0.14em;
+    letter-spacing: 0.13em;
     color: rgba(186, 230, 255, 0.72);
     pointer-events: none;
     user-select: none;
@@ -1753,7 +1912,7 @@ const DOODLE_OPTIONS = [
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    padding: clamp(8px, 1.15dvh, 16px) clamp(14px, 1.7vw, 26px) clamp(20px, 2.4dvh, 30px);
+    padding: clamp(4px, 0.7dvh, 10px) clamp(10px, 1.2vw, 20px) clamp(24px, 2.9dvh, 32px);
     border: 1.5px solid rgba(44, 170, 255, 0.42);
     border-radius: 10px;
     background-color: #030817;
@@ -1767,10 +1926,10 @@ const DOODLE_OPTIONS = [
       radial-gradient(ellipse 55% 42% at 22% 24%, rgba(44, 170, 255, 0.11) 0%, transparent 72%),
       radial-gradient(ellipse 48% 36% at 78% 72%, rgba(0, 217, 164, 0.08) 0%, transparent 72%),
       radial-gradient(ellipse 38% 26% at 50% 14%, rgba(255, 213, 132, 0.065) 0%, transparent 66%),
-      linear-gradient(rgba(44, 170, 255, 0.065) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(44, 170, 255, 0.065) 1px, transparent 1px),
-      linear-gradient(rgba(44, 170, 255, 0.022) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(44, 170, 255, 0.022) 1px, transparent 1px),
+      linear-gradient(rgba(44, 170, 255, 0.06) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(44, 170, 255, 0.06) 1px, transparent 1px),
+      linear-gradient(rgba(44, 170, 255, 0.02) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(44, 170, 255, 0.02) 1px, transparent 1px),
       linear-gradient(180deg, #030817 0%, #06102a 52%, #03091a 100%);
     background-size:
       100% 100%,
@@ -1789,22 +1948,6 @@ const DOODLE_OPTIONS = [
     overflow: hidden;
   }
 
-  .chalkboard-surface::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    z-index: 1;
-    background:
-      linear-gradient(
-        125deg,
-        rgba(255, 255, 255, 0.035) 0%,
-        transparent 24%,
-        transparent 68%,
-        rgba(44, 170, 255, 0.03) 100%
-      );
-  }
-
   .lightboard-schematics {
     position: absolute;
     inset: 0;
@@ -1815,14 +1958,8 @@ const DOODLE_OPTIONS = [
   }
 
   .constellation-link {
-    stroke-dasharray: 6 8;
-    animation: constellation-flow 18s linear infinite;
-  }
-
-  .constellation-link--cross {
-    stroke: rgba(44, 170, 255, 0.22);
-    stroke-width: 1;
-    stroke-dasharray: 4 8;
+    stroke-dasharray: 5 8;
+    animation: constellation-flow 20s linear infinite;
   }
 
   @keyframes constellation-flow {
@@ -1855,7 +1992,7 @@ const DOODLE_OPTIONS = [
     display: inline-flex;
     align-items: center;
     pointer-events: none;
-    transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+    transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
   }
   .chalk-hand-stick[hidden] {
     display: none;
@@ -1925,17 +2062,22 @@ const DOODLE_OPTIONS = [
   }
 
   /* ==========================================================================
-     4. CABECERA CALIGRÁFICA ÓPTICA (ZONA 1)
+     4. CABECERA CALIGRÁFICA ÓPTICA COMPACTA (ZONA 1)
      ========================================================================== */
   .board-header {
     position: relative;
     z-index: 4;
     display: grid;
-    grid-template-columns: 215px minmax(0, 1fr) 225px;
+    grid-template-columns: 205px minmax(0, 1fr) 215px;
     align-items: center;
-    gap: 0.75rem;
-    padding-bottom: clamp(4px, 0.75dvh, 9px);
+    gap: 0.5rem;
+    padding-bottom: 2px;
     flex-shrink: 0;
+  }
+
+  [data-density="high"] .board-header,
+  [data-density="ultra"] .board-header {
+    padding-bottom: 0;
   }
 
   @media (max-width: 1023px) {
@@ -1951,11 +2093,11 @@ const DOODLE_OPTIONS = [
     position: relative;
     display: grid;
     place-items: center;
-    padding: 0.45rem 0.9rem;
+    padding: 0.35rem 0.75rem;
     text-align: center;
     text-decoration: none;
     color: #f8fafc;
-    transform: rotate(-1.6deg);
+    transform: rotate(-1.5deg);
     transition: transform 0.22s ease, filter 0.22s ease;
   }
 
@@ -1965,7 +2107,7 @@ const DOODLE_OPTIONS = [
   }
 
   .board-chalk-date {
-    transform: rotate(1.5deg);
+    transform: rotate(1.4deg);
   }
 
   .board-seal-svg,
@@ -1974,33 +2116,31 @@ const DOODLE_OPTIONS = [
     inset: 0;
     width: 100%;
     height: 100%;
-    filter: url(#chalk-stroke-filter) drop-shadow(0 0 6px rgba(44, 170, 255, 0.45));
+    filter: url(#chalk-stroke-filter) drop-shadow(0 0 5px rgba(44, 170, 255, 0.45));
   }
 
   .board-seal-copy,
   .board-date-copy {
     display: grid;
-    gap: 2px;
+    gap: 1px;
   }
 
   .board-seal-copy small,
   .board-date-copy small {
     color: #2caaff;
     font-family: "JetBrains Mono", monospace;
-    font-size: 0.62rem;
+    font-size: 0.56rem;
     font-weight: 700;
-    letter-spacing: 0.1em;
+    letter-spacing: 0.08em;
     text-transform: uppercase;
-    text-shadow: 0 0 10px rgba(44, 170, 255, 0.45);
   }
 
   .board-seal-copy strong,
   .board-date-copy strong {
     font-family: "Caveat", cursive;
-    font-size: 1.2rem;
-    line-height: 1.05;
+    font-size: 1.08rem;
+    line-height: 1.02;
     color: #f8fafc;
-    text-shadow: 0 0 12px rgba(44, 170, 255, 0.35);
   }
 
   .board-header__center {
@@ -2011,17 +2151,17 @@ const DOODLE_OPTIONS = [
   }
 
   .board-header__arc {
-    width: min(100%, 34rem);
-    height: clamp(1.75rem, 3.4dvh, 2.55rem);
-    margin-bottom: -0.5rem;
+    width: min(100%, 30rem);
+    height: clamp(1.3rem, 2.4dvh, 2rem);
+    margin-bottom: -0.45rem;
     overflow: visible;
-    filter: url(#chalk-stroke-filter) drop-shadow(0 0 7px rgba(44, 170, 255, 0.55));
+    filter: url(#chalk-stroke-filter) drop-shadow(0 0 6px rgba(44, 170, 255, 0.5));
   }
 
   .chalk-header-stroke {
     stroke-dasharray: 1;
     stroke-dashoffset: 1;
-    transition: stroke-dashoffset 0.85s cubic-bezier(0.22, 1, 0.36, 1);
+    transition: stroke-dashoffset 0.8s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .board-header.is-drawn .chalk-header-stroke {
@@ -2031,51 +2171,67 @@ const DOODLE_OPTIONS = [
   .board-header__title {
     margin: 0;
     font-family: "Caveat", "Kalam", cursive;
-    font-size: clamp(2.1rem, 4.05dvh, 3.1rem);
+    font-size: clamp(1.75rem, 3.2dvh, 2.75rem);
     font-weight: 700;
-    line-height: 0.94;
+    line-height: 0.92;
     color: #ffffff;
     text-shadow:
       0 0 14px rgba(44, 170, 255, 0.52),
-      0 0 32px rgba(0, 217, 164, 0.24),
-      0 2px 0 rgba(0, 0, 0, 0.7);
-    transform: rotate(-1deg);
+      0 0 28px rgba(0, 217, 164, 0.24);
+    transform: rotate(-0.8deg);
   }
 
   .board-header__subtitle {
-    margin: 0.18rem 0 0;
+    margin: 0.1rem 0 0;
     font-family: "JetBrains Mono", monospace;
-    font-size: clamp(0.66rem, 1.18dvh, 0.78rem);
+    font-size: clamp(0.56rem, 1dvh, 0.72rem);
     font-weight: 500;
-    letter-spacing: 0.06em;
+    letter-spacing: 0.05em;
     color: #ffd584;
-    text-shadow: 0 0 10px rgba(255, 213, 132, 0.35);
-    line-height: 1.25;
+    line-height: 1.15;
   }
 
   /* ==========================================================================
-     5. COLLAGE ASIMÉTRICO 5x2 DE POLAROIDS TECNOLÓGICAS + TIZA ÓPTICA (ZONA 2)
+     5. MATRIZ ADAPTATIVA (10, 50 o 100 ESTUDIANTES) + LUPA HOLOGRÁFICA 3D (ZONA 2)
      ========================================================================== */
-  .board-collage {
+  .board-zoom-stage {
     position: relative;
     z-index: 4;
     flex: 1;
+    min-height: 0;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .is-zoomed .board-zoom-stage {
+    cursor: grab;
+  }
+  .is-zoomed .board-zoom-stage:active {
+    cursor: grabbing;
+  }
+
+  .board-collage {
+    position: relative;
+    flex: 1;
+    min-height: 0;
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    grid-template-rows: repeat(2, minmax(0, 1fr));
-    gap: clamp(8px, 1.25dvh, 15px) clamp(10px, 1.35vw, 20px);
+    grid-template-columns: repeat(var(--grid-cols, 5), minmax(0, 1fr));
+    grid-template-rows: repeat(var(--grid-rows, 2), minmax(0, 1fr));
+    gap: clamp(4px, 0.75dvh, 12px) clamp(5px, 0.8vw, 14px);
     align-items: center;
     justify-items: center;
-    padding: clamp(2px, 0.45dvh, 6px) clamp(4px, 0.6vw, 12px);
-    min-height: 0;
+    padding: 2px 4px;
+    transform-origin: center center;
+    transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   @media (max-width: 1023px) {
     .board-collage {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-columns: repeat(4, minmax(0, 1fr));
       grid-template-rows: auto;
-      gap: 1.5rem 1rem;
-      padding: 1rem 0.25rem;
+      gap: 1.1rem 0.75rem;
+      padding: 0.75rem 0.25rem;
     }
   }
 
@@ -2089,22 +2245,26 @@ const DOODLE_OPTIONS = [
     --node-accent: #2caaff;
     --node-glow: rgba(44, 170, 255, 0.55);
     position: relative;
-    width: min(100%, clamp(150px, 15.6vw, 216px));
+    width: 100%;
+    height: 100%;
+    min-height: 0;
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: clamp(4px, 0.62dvh, 8px);
+    justify-content: center;
+    gap: 2px;
     opacity: 0.14;
     transform: translate3d(
         calc(var(--ox, 0px) + var(--dx, 0px)),
-        calc(var(--oy, 0px) + var(--dy, 0px) + 10px),
+        calc(var(--oy, 0px) + var(--dy, 0px) + 8px),
         0
       )
-      rotate(var(--card-tilt, -2deg))
+      rotate(var(--card-tilt, -1.5deg))
       scale(0.95);
     transition:
-      opacity 0.42s ease,
-      transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+      opacity 0.36s ease,
+      transform 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+      filter 0.25s ease;
   }
 
   .camper-node:nth-child(3n + 2) {
@@ -2123,13 +2283,20 @@ const DOODLE_OPTIONS = [
         calc(var(--oy, 0px) + var(--dy, 0px)),
         0
       )
-      rotate(var(--card-tilt, -2deg))
+      rotate(var(--card-tilt, -1.5deg))
       scale(1);
   }
 
+  .camper-node.is-dimmed {
+    opacity: 0.18;
+    filter: grayscale(0.8);
+  }
+
   .camper-node:hover,
-  .camper-node.is-highlighted {
-    z-index: 22;
+  .camper-node:focus-within,
+  .camper-node.is-highlighted,
+  .camper-node.is-search-match {
+    z-index: 50;
   }
 
   .is-drag-mode .camper-node {
@@ -2137,26 +2304,43 @@ const DOODLE_OPTIONS = [
   }
 
   .camper-node.is-dragging {
-    z-index: 30;
+    z-index: 65;
     cursor: grabbing;
     transition: none;
   }
 
+  /* DIMENSIONES ADAPTATIVAS DEL STAGE DE LA POLAROID SEGÚN DENSIDAD (10, 50 o 100 ALUMNOS) */
   .camper-node__photo-stage {
     position: relative;
-    width: clamp(118px, 17.6dvh, 160px);
-    padding: 7px;
+    width: clamp(114px, 17dvh, 154px);
+    padding: 6px;
     transform-style: preserve-3d;
+    flex-shrink: 0;
+  }
+
+  [data-density="medium"] .camper-node__photo-stage {
+    width: clamp(88px, 13.5dvh, 118px);
+    padding: 5px;
+  }
+
+  [data-density="high"] .camper-node__photo-stage {
+    width: clamp(68px, 10.2dvh, 96px);
+    padding: 4px;
+  }
+
+  [data-density="ultra"] .camper-node__photo-stage {
+    width: clamp(54px, 7.6dvh, 74px);
+    padding: 3px;
   }
 
   .camper-node__chalk-frame {
     position: absolute;
-    inset: -5px;
-    width: calc(100% + 10px);
-    height: calc(100% + 10px);
+    inset: -3px;
+    width: calc(100% + 6px);
+    height: calc(100% + 6px);
     pointer-events: none;
     overflow: visible;
-    filter: url(#chalk-stroke-filter) drop-shadow(0 0 6px var(--node-glow));
+    filter: url(#chalk-stroke-filter) drop-shadow(0 0 5px var(--node-glow));
   }
 
   .chalk-stroke {
@@ -2166,7 +2350,7 @@ const DOODLE_OPTIONS = [
     stroke-linejoin: round;
     stroke-dasharray: 1;
     stroke-dashoffset: 1;
-    transition: stroke-dashoffset 0.72s cubic-bezier(0.22, 1, 0.36, 1);
+    transition: stroke-dashoffset 0.65s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .chalk-stroke--inner {
@@ -2182,7 +2366,7 @@ const DOODLE_OPTIONS = [
   .camper-node--sello-puntos .chalk-stroke--outer {
     stroke: #00d9a4;
     stroke-dasharray: 0.015 0.025;
-    stroke-width: 3.1;
+    stroke-width: 3;
   }
 
   .camper-node--doble-trazo .chalk-stroke--inner {
@@ -2203,20 +2387,29 @@ const DOODLE_OPTIONS = [
   /* PAPEL POLAROID AEROESPACIAL */
   .polaroid-paper {
     position: relative;
-    padding: 13px 6px clamp(15px, 2.1dvh, 21px) 6px;
+    padding: 11px 5px 14px 5px;
     border-radius: 3px;
     background: linear-gradient(165deg, #ffffff 0%, #f1f6fb 58%, #e2ecf7 100%);
     box-shadow:
-      0 14px 28px -6px rgba(0, 0, 0, 0.9),
-      0 0 18px rgba(44, 170, 255, 0.18),
+      0 10px 22px -6px rgba(0, 0, 0, 0.9),
+      0 0 14px rgba(44, 170, 255, 0.16),
       inset 0 0 0 1px rgba(255, 255, 255, 0.9);
     cursor: pointer;
-    transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.28s ease;
+    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.24s ease;
+  }
+
+  [data-density="high"] .polaroid-paper {
+    padding: 9px 4px 8px 4px;
+  }
+
+  [data-density="ultra"] .polaroid-paper {
+    padding: 8px 3px 6px 3px;
   }
 
   .camper-node.is-tilting .polaroid-paper,
-  .camper-node:hover .polaroid-paper {
-    transform: perspective(700px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateY(-3px) scale(1.045);
+  .camper-node:hover .polaroid-paper,
+  .camper-node.is-search-match .polaroid-paper {
+    transform: perspective(700px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateY(-3px) scale(1.18);
     box-shadow:
       0 20px 36px -8px rgba(0, 0, 0, 0.95),
       0 0 26px var(--node-glow);
@@ -2224,11 +2417,11 @@ const DOODLE_OPTIONS = [
 
   .polaroid-tape {
     position: absolute;
-    top: -6px;
+    top: -5px;
     left: 50%;
     z-index: 7;
-    width: 48px;
-    height: 12px;
+    width: 38%;
+    height: 8px;
     transform: translateX(-50%) rotate(-2deg);
     background:
       repeating-linear-gradient(
@@ -2236,35 +2429,33 @@ const DOODLE_OPTIONS = [
         rgba(44, 170, 255, 0.25) 0px,
         rgba(44, 170, 255, 0.25) 1px,
         transparent 1px,
-        transparent 6px
+        transparent 5px
       ),
       linear-gradient(90deg, rgba(224, 242, 254, 0.78), rgba(186, 230, 253, 0.62));
     border: 1px solid rgba(44, 170, 255, 0.45);
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45), 0 0 8px rgba(44, 170, 255, 0.25);
-    backdrop-filter: blur(2px);
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.4);
     pointer-events: none;
   }
 
   .polaroid-chip-id {
     position: absolute;
-    top: 3px;
-    left: 7px;
-    right: 7px;
-    display: flex;
+    top: 2px;
+    left: 5px;
+    display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: 3px;
     font-family: "JetBrains Mono", monospace;
-    font-size: 0.44rem;
+    font-size: 0.42rem;
     font-weight: 700;
-    letter-spacing: 0.12em;
+    letter-spacing: 0.08em;
     color: #0f2942;
-    opacity: 0.82;
+    opacity: 0.85;
     pointer-events: none;
   }
 
   .polaroid-chip-id i {
-    width: 4px;
-    height: 4px;
+    width: 3.5px;
+    height: 3.5px;
     border-radius: 50%;
     background: #00b88a;
     box-shadow: 0 0 4px #00d9a4;
@@ -2272,22 +2463,14 @@ const DOODLE_OPTIONS = [
 
   .polaroid-holo-seal {
     position: absolute;
-    right: 5px;
-    bottom: 5px;
+    right: 4px;
+    bottom: 4px;
     z-index: 6;
-    width: 11px;
-    height: 11px;
+    width: 8px;
+    height: 8px;
     border-radius: 50%;
-    background: conic-gradient(
-      from 45deg,
-      #2caaff,
-      #00d9a4,
-      #ffd584,
-      #ff6b8b,
-      #2caaff
-    );
-    border: 1px solid rgba(15, 23, 42, 0.28);
-    box-shadow: inset 0 0 3px rgba(255, 255, 255, 0.8);
+    background: conic-gradient(from 45deg, #2caaff, #00d9a4, #ffd584, #ff6b8b, #2caaff);
+    border: 1px solid rgba(15, 23, 42, 0.25);
     opacity: 0.85;
     pointer-events: none;
   }
@@ -2313,7 +2496,7 @@ const DOODLE_OPTIONS = [
 
   .polaroid-photo {
     position: relative;
-    aspect-ratio: 1 / 0.9;
+    aspect-ratio: 1 / 0.86;
     overflow: hidden;
     border-radius: 2px;
     background: #040b1c;
@@ -2332,7 +2515,7 @@ const DOODLE_OPTIONS = [
     opacity: 0;
     transform: scale(1.04);
     filter: contrast(1.04) saturate(1.04);
-    transition: opacity 0.48s ease, transform 0.58s ease;
+    transition: opacity 0.42s ease, transform 0.52s ease;
   }
 
   .camper-node.is-drawn .polaroid-photo__real {
@@ -2346,7 +2529,7 @@ const DOODLE_OPTIONS = [
     filter: url(#chalk-photo-sketch);
     mix-blend-mode: screen;
     opacity: 0;
-    transition: opacity 0.38s ease;
+    transition: opacity 0.32s ease;
   }
 
   .camper-node.is-drawing .polaroid-photo__sketch {
@@ -2372,7 +2555,7 @@ const DOODLE_OPTIONS = [
 
   .camper-node.is-drawing .polaroid-photo__scanline {
     opacity: 1;
-    animation: laser-scan-sweep 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    animation: laser-scan-sweep 0.48s cubic-bezier(0.22, 1, 0.36, 1) forwards;
   }
 
   @keyframes laser-scan-sweep {
@@ -2388,11 +2571,11 @@ const DOODLE_OPTIONS = [
     height: 100%;
     pointer-events: none;
     opacity: 0;
-    transition: opacity 0.3s;
+    transition: opacity 0.25s;
   }
 
   .camper-node.is-drawing .polaroid-photo__hatch {
-    opacity: 0.78;
+    opacity: 0.75;
   }
 
   .chalk-stroke--hatch {
@@ -2402,20 +2585,23 @@ const DOODLE_OPTIONS = [
 
   .polaroid-redraw-btn {
     position: absolute;
-    right: 4px;
-    bottom: 4px;
+    right: 3px;
+    top: 3px;
     z-index: 6;
-    padding: 3px 8px;
+    width: 17px;
+    height: 17px;
+    padding: 0;
+    display: inline-grid;
+    place-items: center;
     border: 1px solid rgba(44, 170, 255, 0.65);
-    border-radius: 999px;
+    border-radius: 50%;
     color: #f8fafc;
     background: rgba(3, 8, 23, 0.88);
-    box-shadow: 0 0 10px rgba(44, 170, 255, 0.35);
-    font: 600 0.58rem/1.1 "JetBrains Mono", monospace;
+    font: 700 0.56rem/1 "JetBrains Mono", monospace;
     cursor: pointer;
     opacity: 0;
-    transform: translateY(3px);
-    transition: opacity 0.18s, transform 0.18s;
+    transform: translateY(-2px);
+    transition: opacity 0.16s, transform 0.16s;
   }
 
   .camper-node:hover .polaroid-redraw-btn {
@@ -2426,43 +2612,56 @@ const DOODLE_OPTIONS = [
   .polaroid-caption {
     display: grid;
     gap: 0;
-    margin-top: 4px;
-    padding-right: 10px;
+    margin-top: 3px;
+    padding-right: 6px;
     text-align: center;
   }
 
   .polaroid-caption__name {
     color: #071326;
     font-family: "Caveat", cursive;
-    font-size: clamp(0.96rem, 1.65dvh, 1.15rem);
+    font-size: clamp(0.84rem, 1.38dvh, 1.08rem);
     font-weight: 700;
-    line-height: 0.98;
+    line-height: 0.96;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  [data-density="high"] .polaroid-caption__name {
+    font-size: clamp(0.68rem, 1.1dvh, 0.82rem);
+  }
+
+  [data-density="ultra"] .polaroid-caption__name {
+    font-size: clamp(0.58rem, 0.92dvh, 0.7rem);
   }
 
   .polaroid-caption__role {
     color: #1e4268;
     font-family: "JetBrains Mono", monospace;
-    font-size: clamp(0.48rem, 0.78dvh, 0.56rem);
+    font-size: clamp(0.45rem, 0.74dvh, 0.54rem);
     font-weight: 600;
-    letter-spacing: 0.02em;
-    line-height: 1.18;
+    line-height: 1.15;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
+  /* En modo 50-100 alumnos, ocultamos la segunda línea dentro del papel en reposo para máxima limpieza */
+  [data-density="high"] .polaroid-caption__role,
+  [data-density="ultra"] .polaroid-caption__role {
+    display: none;
+  }
+
   .camper-node__doodle {
     position: absolute;
-    top: -11px;
-    right: -19px;
+    top: -8px;
+    right: -13px;
     z-index: 7;
-    width: clamp(23px, 3.2dvh, 31px);
-    height: clamp(23px, 3.2dvh, 31px);
+    width: clamp(16px, 2.3dvh, 26px);
+    height: clamp(16px, 2.3dvh, 26px);
     pointer-events: none;
-    filter: url(#chalk-stroke-filter) drop-shadow(0 0 6px var(--node-glow));
+    filter: url(#chalk-stroke-filter) drop-shadow(0 0 5px var(--node-glow));
   }
 
   .camper-node__doodle :global(.chalk-stroke) {
@@ -2470,7 +2669,7 @@ const DOODLE_OPTIONS = [
     stroke-width: 2.35;
   }
 
-  /* DEDICATORIA MANUSCRITA EN TIZA ÓPTICA DIRECTAMENTE SOBRE EL CRISTAL */
+  /* DEDICATORIA EN TIZA ÓPTICA SOBRE EL CRISTAL + LUPA HOLOGRÁFICA 3D EN HOVER PARA 50-100 ALUMNOS */
   .camper-node__chalk-writing {
     position: relative;
     width: 100%;
@@ -2484,15 +2683,22 @@ const DOODLE_OPTIONS = [
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 3px;
+    gap: 2px;
+    max-width: 100%;
   }
 
   .camper-node__arrow {
-    width: 22px;
-    height: 14px;
-    margin-top: -6px;
+    width: 16px;
+    height: 11px;
+    margin-top: -4px;
     flex: none;
-    filter: url(#chalk-stroke-filter) drop-shadow(0 0 5px var(--node-glow));
+    filter: url(#chalk-stroke-filter) drop-shadow(0 0 4px var(--node-glow));
+  }
+
+  [data-density="high"] .camper-node__arrow,
+  [data-density="ultra"] .camper-node__arrow {
+    width: 12px;
+    height: 9px;
   }
 
   .chalk-stroke--arrow {
@@ -2502,18 +2708,29 @@ const DOODLE_OPTIONS = [
 
   .camper-node__tagline {
     font-family: "Caveat", cursive;
-    font-size: clamp(0.95rem, 1.62dvh, 1.18rem);
+    font-size: clamp(0.84rem, 1.42dvh, 1.12rem);
     font-weight: 700;
     line-height: 1;
     color: var(--node-accent);
-    text-shadow: 0 0 10px var(--node-glow);
+    text-shadow: 0 0 8px var(--node-glow);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  [data-density="high"] .camper-node__tagline {
+    font-size: clamp(0.66rem, 1.05dvh, 0.8rem);
+  }
+
+  [data-density="ultra"] .camper-node__tagline {
+    font-size: clamp(0.56rem, 0.88dvh, 0.68rem);
   }
 
   .camper-node__message {
     margin: 0;
     font-family: "Kalam", "Caveat", cursive;
-    font-size: clamp(0.64rem, 1.1dvh, 0.76rem);
-    line-height: 1.28;
+    font-size: clamp(0.62rem, 1.06dvh, 0.74rem);
+    line-height: 1.25;
     color: rgba(248, 250, 252, 0.94);
     text-shadow:
       0 0 8px rgba(44, 170, 255, 0.28),
@@ -2524,6 +2741,82 @@ const DOODLE_OPTIONS = [
     overflow: hidden;
   }
 
+  /* En modo de 50-100 alumnos, el párrafo largo se mantiene compacto (1 línea sutil) en reposo y se despliega como Lupa Holográfica 3D al pasar el cursor */
+  [data-density="high"] .camper-node__message {
+    font-size: clamp(0.48rem, 0.76dvh, 0.56rem);
+    line-height: 1.15;
+    -webkit-line-clamp: 1;
+    color: rgba(226, 242, 255, 0.78);
+  }
+
+  [data-density="ultra"] .camper-node__message {
+    display: none;
+  }
+
+  /* LUPA HOLOGRÁFICA 3D AL HACER HOVER / BUSCAR EN PROMOCIONES DE 50 A 100 ESTUDIANTES */
+  [data-density="high"] .camper-node:hover .camper-node__chalk-writing,
+  [data-density="high"] .camper-node.is-search-match .camper-node__chalk-writing,
+  [data-density="ultra"] .camper-node:hover .camper-node__chalk-writing,
+  [data-density="ultra"] .camper-node.is-search-match .camper-node__chalk-writing {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 50%;
+    transform: translateX(-50%);
+    width: 230px;
+    padding: 8px 11px;
+    border: 1px solid var(--node-accent);
+    border-radius: 10px;
+    background: rgba(3, 9, 25, 0.96);
+    box-shadow:
+      0 16px 36px rgba(0, 0, 0, 0.95),
+      0 0 20px var(--node-glow);
+    z-index: 70;
+    pointer-events: none;
+  }
+
+  [data-density="high"] .camper-node.is-bottom-row:hover .camper-node__chalk-writing,
+  [data-density="high"] .camper-node.is-bottom-row.is-search-match .camper-node__chalk-writing,
+  [data-density="ultra"] .camper-node.is-bottom-row:hover .camper-node__chalk-writing,
+  [data-density="ultra"] .camper-node.is-bottom-row.is-search-match .camper-node__chalk-writing {
+    top: auto;
+    bottom: calc(100% + 6px);
+  }
+
+  [data-density="high"] .camper-node.is-left-edge:hover .camper-node__chalk-writing,
+  [data-density="high"] .camper-node.is-left-edge.is-search-match .camper-node__chalk-writing,
+  [data-density="ultra"] .camper-node.is-left-edge:hover .camper-node__chalk-writing,
+  [data-density="ultra"] .camper-node.is-left-edge.is-search-match .camper-node__chalk-writing {
+    left: 0;
+    transform: none;
+  }
+
+  [data-density="high"] .camper-node.is-right-edge:hover .camper-node__chalk-writing,
+  [data-density="high"] .camper-node.is-right-edge.is-search-match .camper-node__chalk-writing,
+  [data-density="ultra"] .camper-node.is-right-edge:hover .camper-node__chalk-writing,
+  [data-density="ultra"] .camper-node.is-right-edge.is-search-match .camper-node__chalk-writing {
+    left: auto;
+    right: 0;
+    transform: none;
+  }
+
+  [data-density="high"] .camper-node:hover .camper-node__tagline,
+  [data-density="high"] .camper-node.is-search-match .camper-node__tagline,
+  [data-density="ultra"] .camper-node:hover .camper-node__tagline,
+  [data-density="ultra"] .camper-node.is-search-match .camper-node__tagline {
+    font-size: 1.05rem;
+  }
+
+  [data-density="high"] .camper-node:hover .camper-node__message,
+  [data-density="high"] .camper-node.is-search-match .camper-node__message,
+  [data-density="ultra"] .camper-node:hover .camper-node__message,
+  [data-density="ultra"] .camper-node.is-search-match .camper-node__message {
+    display: -webkit-box;
+    font-size: 0.74rem;
+    line-height: 1.35;
+    -webkit-line-clamp: 4;
+    color: #f8fafc;
+  }
+
   .camper-node__cursor {
     color: #00d9a4;
     text-shadow: 0 0 8px #00d9a4;
@@ -2531,7 +2824,7 @@ const DOODLE_OPTIONS = [
   }
 
   /* ==========================================================================
-     6. DOCK MAGNÉTICO INFERIOR CON ESTILETES DE TIZA LÁSER Y BORRADOR ÓPTICO
+     6. DOCK MAGNÉTICO INFERIOR CON LECTOR DE TELEMETRÍA EN VIVO + ESTILETES LÁSER
      ========================================================================== */
   .chalk-ledge {
     position: absolute;
@@ -2539,76 +2832,118 @@ const DOODLE_OPTIONS = [
     bottom: 0;
     z-index: 6;
     transform: translateX(-50%);
-    width: min(88%, 48rem);
-    padding: 5px 20px 4px;
+    width: min(92%, 64rem);
+    padding: 3px 18px 3px;
     border-radius: 10px 10px 0 0;
     border: 1px solid rgba(44, 170, 255, 0.38);
     border-bottom: 0;
-    background: linear-gradient(180deg, #13223b 0%, #091120 100%);
+    background: linear-gradient(180deg, rgba(16, 31, 56, 0.95) 0%, rgba(7, 14, 28, 0.98) 100%);
     box-shadow:
       0 -6px 20px rgba(0, 0, 0, 0.8),
       0 0 16px rgba(44, 170, 255, 0.16),
-      inset 0 1px 0 rgba(186, 230, 255, 0.4);
+      inset 0 1px 0 rgba(186, 230, 255, 0.35);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+  }
+
+  .chalk-ledge__ticker {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+  }
+
+  .chalk-ledge__ticker-badge {
+    padding: 2px 6px;
+    border-radius: 4px;
+    color: #030817;
+    background: #2caaff;
+    font: 700 0.56rem/1 "JetBrains Mono", monospace;
+    flex: none;
+  }
+
+  .chalk-ledge__ticker-name {
+    color: #ffd584;
+    font-family: "Caveat", cursive;
+    font-size: 0.98rem;
+    white-space: nowrap;
+    flex: none;
+  }
+
+  .chalk-ledge__ticker-msg {
+    color: rgba(248, 250, 252, 0.86);
+    font-family: "Kalam", cursive;
+    font-size: 0.68rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .chalk-ledge__groove {
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 1.15rem;
+    gap: 0.7rem;
+    flex: none;
+  }
+
+  @media (max-width: 900px) {
+    .chalk-ledge__groove {
+      display: none;
+    }
   }
 
   .chalk-piece {
     position: relative;
-    width: 40px;
-    height: 6px;
+    width: 30px;
+    height: 5px;
     border-radius: 3px;
-    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.8);
   }
   .chalk-piece--white {
     background: linear-gradient(90deg, #334155 0%, #334155 35%, #f8fafc 35%, #ffffff 100%);
-    box-shadow: 0 0 8px rgba(248, 250, 252, 0.65);
+    box-shadow: 0 0 6px rgba(248, 250, 252, 0.6);
   }
   .chalk-piece--cream {
     background: linear-gradient(90deg, #334155 0%, #334155 35%, #ffd584 35%, #ffe6b3 100%);
-    box-shadow: 0 0 8px rgba(255, 213, 132, 0.65);
+    box-shadow: 0 0 6px rgba(255, 213, 132, 0.6);
   }
   .chalk-piece--sky {
     background: linear-gradient(90deg, #334155 0%, #334155 35%, #2caaff 35%, #7dd3fc 100%);
-    box-shadow: 0 0 10px rgba(44, 170, 255, 0.75);
+    box-shadow: 0 0 8px rgba(44, 170, 255, 0.7);
   }
   .chalk-piece--mint {
     background: linear-gradient(90deg, #334155 0%, #334155 35%, #00d9a4 35%, #6ee7b7 100%);
-    box-shadow: 0 0 10px rgba(0, 217, 164, 0.75);
+    box-shadow: 0 0 8px rgba(0, 217, 164, 0.7);
   }
   .chalk-piece--coral {
     background: linear-gradient(90deg, #334155 0%, #334155 35%, #ff6b8b 35%, #fda4af 100%);
-    box-shadow: 0 0 10px rgba(255, 107, 139, 0.65);
+    box-shadow: 0 0 8px rgba(255, 107, 139, 0.6);
   }
 
   .chalk-eraser-block {
     display: inline-flex;
     flex-direction: column;
     align-items: center;
-    padding: 2px 14px 3px;
+    padding: 1px 10px 2px;
     border-radius: 4px;
     border: 1px solid rgba(44, 170, 255, 0.42);
     background: linear-gradient(180deg, #1e2f4d 0%, #0b1324 100%);
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.85), 0 0 12px rgba(0, 217, 164, 0.2);
   }
   .chalk-eraser-block__felt {
     display: block;
     width: 100%;
-    height: 2.5px;
+    height: 2px;
     margin-bottom: 1px;
     background: linear-gradient(90deg, #2caaff, #00d9a4, #2caaff);
-    border-radius: 2px;
-    box-shadow: 0 0 6px #00d9a4;
   }
   .chalk-eraser-block b {
     font-family: "JetBrains Mono", monospace;
-    font-size: 0.46rem;
-    letter-spacing: 0.2em;
+    font-size: 0.42rem;
+    letter-spacing: 0.16em;
     color: #e2f2ff;
   }
 
@@ -2617,8 +2952,8 @@ const DOODLE_OPTIONS = [
      ========================================================================== */
   .fab-cluster {
     position: fixed;
-    right: clamp(16px, 2vw, 26px);
-    bottom: clamp(16px, 2.2dvh, 26px);
+    right: clamp(14px, 1.6vw, 22px);
+    bottom: clamp(12px, 1.6dvh, 20px);
     z-index: 60;
     display: flex;
     flex-direction: column;
@@ -2630,8 +2965,8 @@ const DOODLE_OPTIONS = [
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    height: 48px;
-    padding: 0 18px 0 15px;
+    height: 44px;
+    padding: 0 16px 0 14px;
     border: 1.5px solid rgba(44, 170, 255, 0.65);
     border-radius: 999px;
     color: #f8fafc;
@@ -2640,7 +2975,7 @@ const DOODLE_OPTIONS = [
       0 14px 32px rgba(0, 0, 0, 0.85),
       0 0 20px rgba(44, 170, 255, 0.28),
       inset 0 1px 0 rgba(186, 230, 255, 0.35);
-    font: 700 0.8rem/1 "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+    font: 700 0.78rem/1 "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
     letter-spacing: 0.04em;
     cursor: pointer;
     transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s, box-shadow 0.2s;
@@ -2665,8 +3000,8 @@ const DOODLE_OPTIONS = [
   }
 
   .fab-menu {
-    width: min(calc(100vw - 32px), 316px);
-    padding: 13px;
+    width: min(calc(100vw - 32px), 320px);
+    padding: 12px;
     border: 1px solid rgba(44, 170, 255, 0.42);
     border-radius: 16px;
     background: rgba(5, 12, 28, 0.96);
@@ -2675,7 +3010,7 @@ const DOODLE_OPTIONS = [
       0 24px 56px rgba(0, 0, 0, 0.9),
       0 0 28px rgba(44, 170, 255, 0.18);
     display: grid;
-    gap: 8px;
+    gap: 7px;
   }
 
   .fab-menu[hidden] {
@@ -2684,19 +3019,19 @@ const DOODLE_OPTIONS = [
 
   .fab-menu__header {
     display: grid;
-    gap: 6px;
-    padding: 4px 6px 8px;
+    gap: 5px;
+    padding: 2px 4px 6px;
     border-bottom: 1px dashed rgba(44, 170, 255, 0.24);
   }
   .fab-menu__header strong {
     display: block;
-    font-size: 0.84rem;
+    font-size: 0.82rem;
     color: #f8fafc;
   }
   .fab-menu__header small {
     color: #2caaff;
     font-family: "JetBrains Mono", monospace;
-    font-size: 0.68rem;
+    font-size: 0.66rem;
   }
   .fab-menu__progress {
     height: 4px;
@@ -2712,9 +3047,29 @@ const DOODLE_OPTIONS = [
     transition: width 0.25s ease;
   }
 
+  .fab-search {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    border: 1px solid rgba(44, 170, 255, 0.28);
+    border-radius: 9px;
+    background: rgba(2, 6, 18, 0.72);
+    color: #2caaff;
+  }
+
+  .fab-search input {
+    width: 100%;
+    border: 0;
+    outline: 0;
+    color: #f8fafc;
+    background: transparent;
+    font: 500 0.74rem/1.2 ui-sans-serif, system-ui, sans-serif;
+  }
+
   .fab-menu__group {
     display: grid;
-    gap: 6px;
+    gap: 5px;
   }
 
   .fab-item {
@@ -2722,22 +3077,21 @@ const DOODLE_OPTIONS = [
     align-items: center;
     gap: 10px;
     width: 100%;
-    padding: 9px 11px;
+    padding: 8px 10px;
     border: 1px solid rgba(44, 170, 255, 0.16);
-    border-radius: 11px;
+    border-radius: 10px;
     color: #f8fafc;
     background: rgba(15, 29, 58, 0.45);
-    font: 600 0.8rem/1.25 ui-sans-serif, system-ui, sans-serif;
+    font: 600 0.78rem/1.2 ui-sans-serif, system-ui, sans-serif;
     text-align: left;
     cursor: pointer;
-    transition: background 0.18s, border-color 0.18s, box-shadow 0.18s;
+    transition: background 0.18s, border-color 0.18s;
   }
 
   .fab-item:hover,
   .fab-item.is-active {
     border-color: rgba(44, 170, 255, 0.65);
     background: rgba(44, 170, 255, 0.14);
-    box-shadow: 0 0 14px rgba(44, 170, 255, 0.2);
   }
 
   .fab-item--primary {
@@ -2754,7 +3108,7 @@ const DOODLE_OPTIONS = [
   .fab-item__state {
     margin-left: auto;
     font-family: "JetBrains Mono", monospace;
-    font-size: 0.64rem;
+    font-size: 0.62rem;
     color: #00d9a4;
   }
 
@@ -2766,7 +3120,7 @@ const DOODLE_OPTIONS = [
     border-radius: 9px;
     background: rgba(2, 6, 18, 0.65);
     border: 1px solid rgba(44, 170, 255, 0.14);
-    font-size: 0.72rem;
+    font-size: 0.7rem;
     color: rgba(248, 250, 252, 0.78);
   }
 
@@ -2776,12 +3130,12 @@ const DOODLE_OPTIONS = [
   }
 
   .fab-rhythm__pills button {
-    padding: 3px 8px;
+    padding: 3px 7px;
     border: 1px solid rgba(44, 170, 255, 0.24);
     border-radius: 6px;
     color: #f8fafc;
     background: transparent;
-    font: 600 0.66rem/1.1 "JetBrains Mono", monospace;
+    font: 600 0.64rem/1.1 "JetBrains Mono", monospace;
     cursor: pointer;
   }
 
@@ -2796,27 +3150,26 @@ const DOODLE_OPTIONS = [
     display: flex;
     align-items: center;
     gap: 7px;
-    padding: 6px 10px;
+    padding: 5px 9px;
     border-radius: 9px;
     background: rgba(2, 6, 18, 0.65);
     border: 1px solid rgba(44, 170, 255, 0.14);
   }
 
   .fab-chalk-stick {
-    width: 24px;
-    height: 12px;
+    width: 22px;
+    height: 11px;
     border: 1.5px solid rgba(255, 255, 255, 0.35);
     border-radius: 3px;
     background: var(--c);
     box-shadow: 0 0 8px var(--c);
     cursor: pointer;
-    transition: transform 0.16s, box-shadow 0.16s;
+    transition: transform 0.16s;
   }
   .fab-chalk-stick.is-active,
   .fab-chalk-stick:hover {
     transform: translateY(-2px) scale(1.12);
     border-color: #fff;
-    box-shadow: 0 0 14px var(--c);
   }
 
   .fab-chalk-clear,
@@ -2827,7 +3180,7 @@ const DOODLE_OPTIONS = [
     border-radius: 7px;
     color: #2caaff;
     background: transparent;
-    font: 600 0.66rem/1 "JetBrains Mono", monospace;
+    font: 600 0.64rem/1 "JetBrains Mono", monospace;
     cursor: pointer;
   }
 
@@ -2846,11 +3199,11 @@ const DOODLE_OPTIONS = [
     gap: 2px;
   }
   .fab-item--camper strong {
-    font-size: 0.78rem;
+    font-size: 0.76rem;
     color: #f8fafc;
   }
   .fab-item--camper small {
-    font-size: 0.68rem;
+    font-size: 0.66rem;
     color: #00d9a4;
   }
 
@@ -2858,8 +3211,8 @@ const DOODLE_OPTIONS = [
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 4px 6px 2px;
-    font-size: 0.72rem;
+    padding: 3px 6px 2px;
+    font-size: 0.7rem;
   }
   .fab-menu__footer a {
     color: #2caaff;
@@ -2869,7 +3222,7 @@ const DOODLE_OPTIONS = [
     text-decoration: underline;
   }
 
-  /* DRAWER DEL CAMPER Y MODAL SPOTLIGHT EN ESTÉTICA AEROESPACIAL CAMPUSLANDS */
+  /* DRAWER DEL CAMPER Y MODAL SPOTLIGHT */
   .camper-drawer-backdrop {
     position: fixed;
     inset: 0;
