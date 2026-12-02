@@ -94,10 +94,17 @@ async function setSession(block: AcademyBlock, session: number) {
   const next = block.currentSession === session ? session - 1 : session;
   const label = next === 0 ? "sin iniciar" : `en el sábado ${next} de ${block.totalSessions}`;
   await patchBlock(block, { currentSession: next }, `${block.name} quedó ${label} (${Math.round((next / block.totalSessions) * 100)} %). Sus alumnos ya lo ven.`);
-  // Al llegar al último sábado se ofrece emitir de una vez los diplomas del bloque.
+  // Al llegar al último sábado se ofrece emitir/cargar los diplomas del bloque.
   const pending = pendingOf(block.id);
-  if (next === block.totalSessions && pending.length && await askConfirm({ title: `${block.name} terminó`, text: `¿Emitir ahora los diplomas de sus ${pending.length} ${pending.length === 1 ? "alumno" : "alumnos"} con fecha de hoy?`, confirmText: "Emitir diplomas" })) {
-    await emitDiplomas(pending, today());
+  if (next === block.totalSessions && pending.length) {
+    if (isCodeup.value) {
+      if (await askConfirm({ title: `${block.name} terminó`, text: `Hay ${pending.length} ${pending.length === 1 ? "camper pendiente" : "campers pendientes"} de su diploma PDF del MINEDUC. ¿Ir a cargarlos ahora?`, confirmText: "Cargar PDFs" })) {
+        listBlock.value = block.id;
+        selectTab("diplomas");
+      }
+    } else if (await askConfirm({ title: `${block.name} terminó`, text: `¿Emitir ahora los diplomas de sus ${pending.length} ${pending.length === 1 ? "alumno" : "alumnos"} con fecha de hoy?`, confirmText: "Emitir diplomas" })) {
+      await emitDiplomas(pending, today());
+    }
   }
 }
 
@@ -210,8 +217,8 @@ const autoSealSvg = ref("");
 const autoSeal = computed(() => (detail.value?.diplomaSeal?.enabled && autoSealSvg.value
   ? { x: detail.value.diplomaSeal.x, y: detail.value.diplomaSeal.y, size: detail.value.diplomaSeal.size, svg: autoSealSvg.value }
   : null));
-watch(() => [detail.value?.diplomaSeal, previewBlockName.value] as const, async ([seal, center]) => {
-  if (!seal?.enabled || !center) { autoSealSvg.value = ""; return; }
+watch(() => [detail.value?.diplomaSeal, previewBlockName.value, isCodeup.value] as const, async ([seal, center, codeup]) => {
+  if (codeup || !seal?.enabled || !center) { autoSealSvg.value = ""; return; }
   try {
     autoSealSvg.value = await props.api.sealSvg({ workshop: props.workshopKey, seal, centerText: center }, activeProgram.value);
   } catch {
@@ -306,10 +313,11 @@ async function downloadZip() {
   zipping.value = true;
   const wait = startBusy("Preparando el ZIP", `${ids.length} ${ids.length === 1 ? "diploma" : "diplomas"}…`);
   try {
-    const blob = await props.api.downloadDiplomasZip({ workshop: props.workshopKey, ids, signature: withSignature.value });
+    const useSignature = !isCodeup.value && withSignature.value;
+    const blob = await props.api.downloadDiplomasZip({ workshop: props.workshopKey, ids, signature: useSignature });
     const scope = picked.value.length ? "seleccion" : listBlock.value ? blockName(listBlock.value) : "todos";
     const progName = isCodeup.value ? "CodeUp" : "AI Academy";
-    saveBlob(blob, `Diplomas ${progName} - ${workshop.value?.code ?? ""} - ${scope}${withSignature.value ? " - firmados" : ""} - ${today()}.zip`.replace(/[\\/:*?"<>|]+/g, ""));
+    saveBlob(blob, `Diplomas ${progName} - ${workshop.value?.code ?? ""} - ${scope}${useSignature ? " - firmados" : ""} - ${today()}.zip`.replace(/[\\/:*?"<>|]+/g, ""));
     say(`${ids.length} ${ids.length === 1 ? "diploma descargado" : "diplomas descargados"} en un ZIP.`);
   } catch (value) {
     say(problem(value, "No se pudieron descargar los diplomas."), "error");
@@ -361,9 +369,10 @@ async function regenerate(diploma: AcademyDiploma) {
 // Si aún no estaba inscrito, se inscribe en el mismo paso para que el diploma quede amarrado a su cuenta.
 const issue = reactive({ student: 0, title: "", issuedAt: today(), hours: 16, skills: "", file: null as { id: number; name: string; size: number } | null, uploading: null as number | null });
 const issueError = ref("");
-const issueEnrolled = computed(() => (detail.value?.enrollments ?? []).map((item) => item.student).filter((person) => !diplomaOf(person.id)).sort(byName));
+const issueEnrolled = computed(() => (detail.value?.enrollments ?? []).map((item) => item.student).filter((person) => isCodeup.value || !diplomaOf(person.id)).sort(byName));
 const issueOthers = computed(() => candidates.value);
 const issueStudent = computed(() => allStudents.value.find((person) => person.id === issue.student) ?? detail.value?.enrollments.find((item) => item.student.id === issue.student)?.student);
+const rowUploading = ref<number | null>(null);
 
 function resetIssue() {
   Object.assign(issue, { student: 0, title: workshop.value?.title || "", issuedAt: today(), hours: workshop.value?.hours || 16, skills: "", file: null, uploading: null });
@@ -389,22 +398,75 @@ async function attachIssuePdf(file: File | undefined | null) {
 
 async function issueDiploma() {
   issueError.value = "";
-  if (!issue.student) { issueError.value = "Elige al estudiante dueño del diploma."; return; }
+  if (!issue.student) { issueError.value = isCodeup.value ? "Elige al camper dueño del diploma PDF." : "Elige al estudiante dueño del diploma."; return; }
   if (!issue.file) { issueError.value = "Sube el PDF del diploma."; return; }
   busy.value = true;
   try {
     if (!enrolledIds.value.has(issue.student)) await props.api.enroll({ workshop: props.workshopKey, students: [issue.student], block: newestBlock.value || undefined });
-    await props.api.saveDiploma({
-      workshop: props.workshopKey, student: issue.student, title: issue.title || workshop.value?.title, issuedAt: issue.issuedAt,
-      hours: issue.hours, skills: issue.skills, status: "emitido", file: issue.file.id,
-    });
-    say(`Diploma emitido a ${issueStudent.value?.fullName ?? "el estudiante"}: solo esa cuenta puede verlo y descargarlo.`);
+    const existing = diplomaOf(issue.student);
+    if (existing) {
+      await props.api.saveDiploma({
+        title: issue.title || existing.title,
+        issuedAt: issue.issuedAt || existing.issuedAt,
+        hours: issue.hours || existing.hours,
+        skills: issue.skills || (existing.skills ?? []).join(", "),
+        status: "emitido",
+        file: issue.file.id,
+      }, existing.id);
+      say(`PDF del diploma actualizado para ${issueStudent.value?.fullName ?? "el estudiante"}.`);
+    } else {
+      await props.api.saveDiploma({
+        workshop: props.workshopKey, student: issue.student, title: issue.title || workshop.value?.title, issuedAt: issue.issuedAt,
+        hours: issue.hours, skills: issue.skills, status: "emitido", file: issue.file.id,
+      });
+      say(isCodeup.value
+        ? `Diploma PDF cargado para ${issueStudent.value?.fullName ?? "el camper"}: ya aparece en su campus y enlace de verificación.`
+        : `Diploma emitido a ${issueStudent.value?.fullName ?? "el estudiante"}: solo esa cuenta puede verlo y descargarlo.`);
+    }
     resetIssue();
     await load(true);
   } catch (value) {
     issueError.value = problem(value, "No se pudo emitir el diploma.");
   } finally {
     busy.value = false;
+  }
+}
+
+async function quickUploadRowPdf(student: AcademyPerson, file: File | undefined | null) {
+  if (!file) return;
+  if (!file.name.toLowerCase().endsWith(".pdf")) {
+    say("El diploma del MINEDUC debe ser un archivo PDF.", "error");
+    return;
+  }
+  rowUploading.value = student.id;
+  const existing = diplomaOf(student.id);
+  const wait = startBusy(existing ? "Reemplazando PDF del diploma" : "Subiendo diploma PDF", `${student.fullName} · ${file.name}`);
+  try {
+    const uploaded = await props.api.uploadAcademyFile(file, "diploma", (value) => {
+      wait.update(`${student.fullName} · ${value}%`);
+    });
+    if (existing) {
+      await props.api.saveDiploma({ file: uploaded.id, status: "emitido" }, existing.id);
+      say(`PDF reemplazado para ${student.fullName}.`);
+    } else {
+      await props.api.saveDiploma({
+        workshop: props.workshopKey,
+        student: student.id,
+        title: workshop.value?.title || "",
+        issuedAt: bulkIssuedAt.value || today(),
+        hours: workshop.value?.hours || 160,
+        skills: "",
+        status: "emitido",
+        file: uploaded.id,
+      });
+      say(`Diploma PDF cargado para ${student.fullName}. Ya lo ve en su campus.`);
+    }
+    await load(true);
+  } catch (value) {
+    say(problem(value, "No se pudo cargar el PDF del diploma."), "error");
+  } finally {
+    wait.done();
+    rowUploading.value = null;
   }
 }
 const issuedCount = computed(() => detail.value?.diplomas.filter((item) => item.status === "emitido").length ?? 0);
@@ -488,9 +550,15 @@ async function copy(textValue: string, message: string) {
   say(message);
 }
 
-// Carga masiva: cada PDF se asigna al estudiante cuyo correo o nombre aparece en el nombre del archivo.
-const bulk = ref<{ file: File; student: AcademyPerson | null; state: "pendiente" | "subiendo" | "listo" | "error"; message?: string }[]>([]);
+// Carga masiva: cada PDF se asigna al estudiante cuyo correo o nombre aparece en el nombre del archivo,
+// y permite elegir o corregir manualmente al estudiante en cada fila (útil para archivos con código o CUI del MINEDUC).
+type BulkPdfEntry = { file: File; studentId: number; state: "pendiente" | "subiendo" | "listo" | "error"; message?: string };
+const bulk = ref<BulkPdfEntry[]>([]);
 const bulkOver = ref(false);
+const bulkIssuedAt = ref(today());
+const bulkStudents = computed(() => (detail.value?.enrollments ?? []).map((item) => item.student).sort(byName));
+const bulkStudentName = (id: number) => bulkStudents.value.find((person) => person.id === id)?.fullName ?? "";
+const bulkReadyCount = computed(() => bulk.value.filter((item) => item.studentId > 0 && item.state === "pendiente").length);
 const normalize = (value: string) => value.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 function matchStudent(fileName: string) {
   const name = normalize(fileName.replace(/\.pdf$/i, ""));
@@ -502,35 +570,44 @@ function matchStudent(fileName: string) {
 }
 function addBulk(files: FileList | File[] | null | undefined) {
   bulkOver.value = false;
+  let skipped = 0;
   for (const file of Array.from(files ?? [])) {
-    if (!file.name.toLowerCase().endsWith(".pdf")) continue;
-    bulk.value.push({ file, student: matchStudent(file.name), state: "pendiente" });
+    if (!file.name.toLowerCase().endsWith(".pdf")) {
+      skipped += 1;
+      continue;
+    }
+    const matched = matchStudent(file.name);
+    bulk.value.push({ file, studentId: matched?.id ?? 0, state: "pendiente" });
   }
+  if (skipped) say(`Se omitieron ${skipped} ${skipped === 1 ? "archivo que no era PDF" : "archivos que no eran PDF"}.`, "error");
+}
+function removeBulk(index: number) {
+  bulk.value.splice(index, 1);
 }
 async function runBulk() {
   busy.value = true;
-  const queue = bulk.value.filter((entry) => entry.student && entry.state === "pendiente");
-  const wait = startBusy("Subiendo diplomas", `0 de ${queue.length}`);
+  const queue = bulk.value.filter((entry) => entry.studentId > 0 && entry.state === "pendiente");
+  const wait = startBusy("Subiendo diplomas PDF", `0 de ${queue.length}`);
   let done = 0;
   for (const item of queue) {
     item.state = "subiendo";
     wait.update(`${++done} de ${queue.length} · ${item.file.name}`);
     try {
       const uploaded = await props.api.uploadAcademyFile(item.file, "diploma");
-      const existing = diplomaOf(item.student!.id);
+      const existing = diplomaOf(item.studentId);
       await props.api.saveDiploma(existing
-        ? { file: uploaded.id }
-        : { workshop: props.workshopKey, student: item.student!.id, title: workshop.value?.title, issuedAt: today(), hours: workshop.value?.hours, file: uploaded.id }, existing?.id);
+        ? { file: uploaded.id, status: "emitido" }
+        : { workshop: props.workshopKey, student: item.studentId, title: workshop.value?.title, issuedAt: bulkIssuedAt.value || today(), hours: workshop.value?.hours, file: uploaded.id }, existing?.id);
       item.state = "listo";
     } catch (value) {
       item.state = "error";
-      item.message = problem(value, "No se pudo emitir.");
+      item.message = problem(value, "No se pudo subir el PDF.");
     }
   }
   wait.done();
   busy.value = false;
   const ready = bulk.value.filter((entry) => entry.state === "listo").length;
-  say(`${ready} diplomas emitidos en lote.`);
+  say(`${ready} ${ready === 1 ? "diploma PDF cargado" : "diplomas PDF cargados"} en lote.`);
   await load(true);
 }
 
@@ -993,7 +1070,7 @@ onMounted(async () => {
       </header>
 
       <nav class="tabs" aria-label="Secciones del taller">
-        <button v-for="item in ([['bloques', isCodeup ? 'Cohortes / Bloques' : 'Bloques'], ['estudiantes', isCodeup ? 'Campers' : 'Estudiantes'], ['diplomas', 'Diplomas'], ['textos', 'Textos del diploma'], ['sello', 'Sello'], ['firma', 'Firma'], ['herramientas', isCodeup ? 'Entregables y recursos' : 'Herramientas'], ['videos', 'Videos'], ...(isCodeup ? [] : [['publicacion', 'Publicación web']] as [Tab, string][]), ['ajustes', 'Ajustes']] as [Tab, string][])" :key="item[0]" type="button" :class="{ active: tab === item[0] }" @click="selectTab(item[0])">{{ item[1] }}</button>
+        <button v-for="item in ([['bloques', isCodeup ? 'Cohortes / Bloques' : 'Bloques'], ['estudiantes', isCodeup ? 'Campers' : 'Estudiantes'], ['diplomas', isCodeup ? 'Diplomas (PDF)' : 'Diplomas'], ...(isCodeup ? [] : [['textos', 'Textos del diploma'], ['sello', 'Sello'], ['firma', 'Firma']] as [Tab, string][]), ['herramientas', isCodeup ? 'Entregables y recursos' : 'Herramientas'], ['videos', 'Videos'], ...(isCodeup ? [] : [['publicacion', 'Publicación web']] as [Tab, string][]), ['ajustes', 'Ajustes']] as [Tab, string][])" :key="item[0]" type="button" :class="{ active: tab === item[0] }" @click="selectTab(item[0])">{{ item[1] }}</button>
       </nav>
 
       <!-- BLOQUES -->
@@ -1027,7 +1104,8 @@ onMounted(async () => {
               <label>Inicio<input type="date" class="mini-input" :value="block.startDate" @change="patchBlock(block, { startDate: ($event.target as HTMLInputElement).value }, 'Fecha actualizada.')" /></label>
               <label>Sesiones<select class="mini-input" :value="block.totalSessions" @change="patchBlock(block, { totalSessions: Number(($event.target as HTMLSelectElement).value) }, 'Número de sesiones actualizado.')"><option v-for="number in 12" :key="number" :value="number">{{ number }}</option></select></label>
               <button type="button" class="ghost-action ghost-action--small" @click="studentFilter = block.id; selectTab('estudiantes')">Ver alumnos</button>
-              <button v-if="block.status === 'finalizado' && pendingOf(block.id).length" type="button" class="primary-action primary-action--small" :disabled="autoRunning" @click="emitDiplomas(pendingOf(block.id), today())">Emitir {{ pendingOf(block.id).length }} diplomas</button>
+              <button v-if="block.status === 'finalizado' && pendingOf(block.id).length && isCodeup" type="button" class="primary-action primary-action--small" @click="listBlock = block.id; selectTab('diplomas')">Cargar {{ pendingOf(block.id).length }} diplomas PDF</button>
+              <button v-else-if="block.status === 'finalizado' && pendingOf(block.id).length" type="button" class="primary-action primary-action--small" :disabled="autoRunning" @click="emitDiplomas(pendingOf(block.id), today())">Emitir {{ pendingOf(block.id).length }} diplomas</button>
               <button type="button" class="ghost-action ghost-action--small ghost-action--danger" :disabled="Boolean(block.students)" :title="block.students ? 'Mueve a sus alumnos a otro bloque para eliminarlo' : ''" @click="deleteBlock(block)">Eliminar</button>
             </footer>
           </article>
@@ -1082,6 +1160,174 @@ onMounted(async () => {
 
       <!-- DIPLOMAS -->
       <template v-else-if="tab === 'diplomas'">
+        <!-- CODEUP: CARGA DIRECTA DE DIPLOMAS PDF OFICIALES DEL MINEDUC -->
+        <template v-if="isCodeup">
+          <section class="panel">
+            <div class="panel__head">
+              <div>
+                <h3>Cargar diplomas PDF oficiales (MINEDUC)</h3>
+                <p>En CodeUp no generamos plantillas: carga el PDF oficial entregado por el MINEDUC para cada camper (uno por uno o en lote arrastrando varios archivos).</p>
+              </div>
+              <span class="chip chip--soft">{{ downloadable.length }} / {{ detail.enrollments.length }} con PDF</span>
+            </div>
+
+            <form class="issue" @submit.prevent="issueDiploma">
+              <label class="field">Camper
+                <select v-model.number="issue.student" aria-label="Camper dueño del diploma">
+                  <option :value="0">{{ !studentsLoaded ? "Cargando campers…" : issueEnrolled.length || issueOthers.length ? "Elige al camper" : "No hay campers: créalos en Usuarios" }}</option>
+                  <optgroup v-if="issueEnrolled.length" label="Inscritos en este módulo">
+                    <option v-for="person in issueEnrolled" :key="person.id" :value="person.id">
+                      {{ person.fullName }} · {{ person.email }}{{ diplomaOf(person.id)?.file ? " (reemplazar PDF)" : "" }}
+                    </option>
+                  </optgroup>
+                  <optgroup v-if="issueOthers.length" :label="`Sin inscribir (se inscribe en ${blocks[0]?.name ?? 'Bloque 1'})`">
+                    <option v-for="person in issueOthers" :key="person.id" :value="person.id">{{ person.fullName }} · {{ person.email }}</option>
+                  </optgroup>
+                </select>
+              </label>
+              <div class="field">PDF del diploma (MINEDUC)
+                <div v-if="issue.uploading !== null" class="file-tile"><span class="file-tile__icon">PDF</span><div><strong>Subiendo… {{ issue.uploading }}%</strong><span class="progress"><i :style="{ width: `${issue.uploading}%` }"></i></span></div></div>
+                <div v-else-if="issue.file" class="file-tile">
+                  <span class="file-tile__icon">PDF</span>
+                  <div><strong>{{ issue.file.name }}</strong><span>{{ sizeLabel(issue.file.size) }}</span></div>
+                  <button type="button" class="ghost-action ghost-action--small ghost-action--danger" @click="issue.file = null">Quitar</button>
+                </div>
+                <label v-else class="drop drop--compact" @dragover.prevent @drop.prevent="attachIssuePdf($event.dataTransfer?.files?.[0])">
+                  <input type="file" accept="application/pdf,.pdf" @change="attachIssuePdf(($event.target as HTMLInputElement).files?.[0])" />
+                  <span class="drop__icon" aria-hidden="true"><AcademyIcon name="subir" /></span>
+                  <strong>Arrastra el PDF del MINEDUC o <u>elígelo</u></strong>
+                  <small>Solo PDF · se guarda original, sin modificar ni estampar.</small>
+                </label>
+              </div>
+              <label class="field">Título del diploma<input v-model="issue.title" maxlength="160" /></label>
+              <div class="grid-2">
+                <label class="field">Fecha de emisión<input v-model="issue.issuedAt" type="date" required /></label>
+                <label class="field">Horas<input v-model.number="issue.hours" type="number" min="1" max="400" /></label>
+              </div>
+              <label class="field issue__wide">Competencias (opcional)<input v-model="issue.skills" placeholder="Fullstack, JavaScript, Node.js, Bases de Datos" /><small>Separadas por comas. Aparecen en el campus y en la verificación pública.</small></label>
+              <p v-if="issueError" class="error issue__wide">{{ issueError }}</p>
+              <div class="form-actions issue__wide">
+                <button type="button" class="ghost-action" @click="resetIssue">Limpiar</button>
+                <button type="submit" class="primary-action" :disabled="busy || issue.uploading !== null || !issue.student || !issue.file">
+                  {{ busy ? "Guardando PDF…" : issue.student && diplomaOf(issue.student) ? "Reemplazar diploma PDF" : "Subir y asignar PDF" }}
+                </button>
+              </div>
+            </form>
+
+            <div v-if="detail.enrollments.length" class="manual__bulk manual__bulk--open">
+              <div class="panel__head">
+                <div>
+                  <h3>Carga masiva de PDFs del MINEDUC</h3>
+                  <p>Arrastra varios PDFs a la vez. Si el nombre del archivo contiene el nombre o correo del camper se empareja solo; si viene con código o CUI, selecciona al camper en su desplegable.</p>
+                </div>
+                <label class="bulk-date">
+                  <span>Fecha para nuevos</span>
+                  <input v-model="bulkIssuedAt" type="date" class="mini-input" />
+                </label>
+              </div>
+              <label class="drop" :class="{ 'drop--over': bulkOver }" @dragover.prevent="bulkOver = true" @dragleave.prevent="bulkOver = false" @drop.prevent="addBulk($event.dataTransfer?.files)">
+                <input type="file" accept="application/pdf,.pdf" multiple @change="addBulk(($event.target as HTMLInputElement).files)" />
+                <span class="drop__icon" aria-hidden="true"><AcademyIcon name="subir" /></span>
+                <strong>Arrastra todos los PDFs del MINEDUC aquí o <u>elígelos</u></strong>
+                <small>Puedes seleccionar decenas de PDFs a la vez · solo formato .pdf</small>
+              </label>
+              <div v-if="bulk.length" class="rows" style="margin-top: 14px">
+                <div v-for="(item, index) in bulk" :key="index" class="row row--bulk">
+                  <span class="file-tile__icon">PDF</span>
+                  <div class="row__main">
+                    <strong>{{ item.file.name }}</strong>
+                    <span>{{ sizeLabel(item.file.size) }}{{ item.studentId ? ` · asignado a ${bulkStudentName(item.studentId)}` : " · elige el camper en el selector" }}</span>
+                  </div>
+                  <select
+                    v-model.number="item.studentId"
+                    class="mini-input bulk-select"
+                    :disabled="item.state === 'subiendo' || item.state === 'listo'"
+                    :aria-label="`Asignar camper para ${item.file.name}`"
+                  >
+                    <option :value="0">Elegir camper…</option>
+                    <option v-for="person in bulkStudents" :key="person.id" :value="person.id">
+                      {{ person.fullName }}{{ diplomaOf(person.id)?.file ? " (reemplazar PDF)" : "" }}
+                    </option>
+                  </select>
+                  <div class="row__actions">
+                    <span class="chip" :class="{ 'chip--ok': item.state === 'listo', 'chip--bad': item.state === 'error' || !item.studentId, 'chip--soft': item.state === 'pendiente' && item.studentId, 'chip--warn': item.state === 'subiendo' }">
+                      {{ item.state === "listo" ? "Cargado" : item.state === "error" ? item.message : item.state === "subiendo" ? "Subiendo…" : item.studentId ? "Listo" : "Sin camper" }}
+                    </span>
+                    <button v-if="item.state !== 'subiendo'" type="button" class="ghost-action ghost-action--small ghost-action--danger" title="Quitar de la cola" @click="removeBulk(index)">×</button>
+                  </div>
+                </div>
+                <div class="form-actions">
+                  <button type="button" class="ghost-action" @click="bulk = []">Limpiar cola</button>
+                  <button type="button" class="primary-action" :disabled="busy || !bulkReadyCount" @click="runBulk">
+                    Subir y asignar {{ bulkReadyCount }} {{ bulkReadyCount === 1 ? "diploma PDF" : "diplomas PDF" }}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel__head">
+              <div>
+                <h3>Diplomas PDF de los campers</h3>
+                <p>Sube o reemplaza el PDF del MINEDUC directamente en la fila de cada camper. Al cargarlo, aparece de inmediato en su campus y en su enlace público de verificación.</p>
+              </div>
+            </div>
+            <div v-if="detail.enrollments.length" class="dl-bar">
+              <label class="dl-bar__all"><input type="checkbox" :checked="allPicked" :disabled="!downloadable.length" @change="togglePickAll" /> Seleccionar todos</label>
+              <select v-if="blocks.length > 1" v-model.number="listBlock" class="mini-input dl-bar__block" aria-label="Filtrar por cohorte">
+                <option :value="0">Todas las cohortes</option>
+                <option v-for="block in blocks" :key="block.id" :value="block.id">{{ block.name }}</option>
+              </select>
+              <span class="dl-bar__count">{{ downloadable.length }} {{ downloadable.length === 1 ? "PDF cargado" : "PDFs cargados" }} de {{ listed.length }}</span>
+              <button type="button" class="primary-action primary-action--small dl-bar__zip dl-bar__regen" :disabled="zipping || !downloadable.length" @click="downloadZip">
+                <AcademyIcon name="bajar" :size="15" />
+                {{ zipping ? "Preparando ZIP…" : picked.length ? `Descargar seleccionados (${picked.length})` : `Descargar todos en ZIP (${downloadable.length})` }}
+              </button>
+            </div>
+            <div v-if="!detail.enrollments.length" class="empty"><b><AcademyIcon name="diploma" :size="26" /></b><strong>Aún no hay campers inscritos</strong>Inscríbelos en la pestaña Campers o usa el formulario de arriba.</div>
+            <div v-else class="rows">
+              <div v-for="item in listed" :key="item.id" class="row row--pickable" :class="{ 'row--picked': diplomaOf(item.student.id) && picked.includes(diplomaOf(item.student.id)!.id) }">
+                <input v-if="diplomaOf(item.student.id)?.file && diplomaOf(item.student.id)!.status === 'emitido'" v-model="picked" class="row__pick" type="checkbox" :value="diplomaOf(item.student.id)!.id" :aria-label="`Elegir el diploma de ${item.student.fullName}`" />
+                <span v-else class="row__pick row__pick--empty" aria-hidden="true"></span>
+                <span class="avatar">{{ initials(item.student.fullName) }}</span>
+                <div class="row__main">
+                  <strong>{{ item.student.fullName }}</strong>
+                  <span v-if="diplomaOf(item.student.id)">
+                    <span class="chip" :class="diplomaOf(item.student.id)!.status === 'emitido' ? 'chip--ok' : 'chip--bad'">{{ diplomaOf(item.student.id)!.status === "emitido" ? "PDF cargado" : "Revocado" }}</span>
+                    <b v-if="diplomaOf(item.student.id)!.number" class="row__num">N.º {{ String(diplomaOf(item.student.id)!.number).padStart(3, "0") }}</b>
+                    {{ diplomaOf(item.student.id)!.credentialId }} · {{ dateLabel(diplomaOf(item.student.id)!.issuedAt) }}{{ diplomaOf(item.student.id)!.file ? ` · ${diplomaOf(item.student.id)!.file!.name}` : " · sin archivo PDF" }}
+                  </span>
+                  <span v-else>Pendiente de cargar PDF del MINEDUC</span>
+                </div>
+                <div class="row__actions">
+                  <template v-if="diplomaOf(item.student.id)">
+                    <template v-if="diplomaOf(item.student.id)!.file">
+                      <a class="ghost-action ghost-action--small" :href="api.fileUrl({ url: diplomaOf(item.student.id)!.file!.url })" target="_blank" rel="noopener">Ver PDF</a>
+                      <a class="ghost-action ghost-action--small" :href="api.fileUrl({ url: diplomaOf(item.student.id)!.file!.downloadUrl || diplomaOf(item.student.id)!.file!.url })" download>Descargar</a>
+                    </template>
+                    <label class="ghost-action ghost-action--small row-pdf-upload" :class="{ 'is-busy': rowUploading === item.student.id }">
+                      <input type="file" accept="application/pdf,.pdf" :disabled="rowUploading === item.student.id" @change="quickUploadRowPdf(item.student, ($event.target as HTMLInputElement).files?.[0]); ($event.target as HTMLInputElement).value = ''" />
+                      {{ rowUploading === item.student.id ? "Subiendo…" : diplomaOf(item.student.id)!.file ? "Reemplazar PDF" : "Subir PDF" }}
+                    </label>
+                    <button type="button" class="ghost-action ghost-action--small" @click="copy(verifyUrl(diplomaOf(item.student.id)!), 'Enlace de verificación copiado.')">Verificación</button>
+                    <button type="button" class="ghost-action ghost-action--small" @click="startDiploma(item.student, diplomaOf(item.student.id))">Editar</button>
+                    <button type="button" class="ghost-action ghost-action--small" @click="toggleRevoke(diplomaOf(item.student.id)!)">{{ diplomaOf(item.student.id)!.status === "emitido" ? "Revocar" : "Reactivar" }}</button>
+                    <button type="button" class="ghost-action ghost-action--small ghost-action--danger" @click="deleteDiploma(diplomaOf(item.student.id)!)">Eliminar</button>
+                  </template>
+                  <label v-else class="primary-action primary-action--small row-pdf-upload" :class="{ 'is-busy': rowUploading === item.student.id }">
+                    <input type="file" accept="application/pdf,.pdf" :disabled="rowUploading === item.student.id" @change="quickUploadRowPdf(item.student, ($event.target as HTMLInputElement).files?.[0]); ($event.target as HTMLInputElement).value = ''" />
+                    <AcademyIcon name="subir" :size="14" />
+                    {{ rowUploading === item.student.id ? "Subiendo…" : "Subir PDF" }}
+                  </label>
+                </div>
+              </div>
+            </div>
+          </section>
+        </template>
+
+        <!-- AI ACADEMY: EMISIÓN AUTOMÁTICA CON PLANTILLA OFICIAL + OPCIÓN MANUAL -->
+        <template v-else>
         <section class="panel">
           <div class="panel__head">
             <div><h3>Emitir diplomas automáticamente</h3><p>Elige a quién y la fecha: cada diploma se genera con el diseño oficial, el nombre del estudiante y el taller, y queda en su campus listo para descargar y agregar a LinkedIn.</p></div>
@@ -1233,18 +1479,26 @@ onMounted(async () => {
             <small>Ej. ana.perez@correo.com.pdf o Diploma - Ana Pérez.pdf</small>
           </label>
           <div v-if="bulk.length" class="rows" style="margin-top: 14px">
-            <div v-for="(item, index) in bulk" :key="index" class="row">
+            <div v-for="(item, index) in bulk" :key="index" class="row row--bulk">
               <span class="file-tile__icon">PDF</span>
-              <div class="row__main"><strong>{{ item.file.name }}</strong><span>{{ item.student ? `→ ${item.student.fullName}` : "Sin coincidencia: renómbralo o emítelo a mano" }}</span></div>
-              <span class="chip" :class="{ 'chip--ok': item.state === 'listo', 'chip--bad': item.state === 'error' || !item.student, 'chip--soft': item.state === 'pendiente' && item.student, 'chip--warn': item.state === 'subiendo' }">{{ item.state === "listo" ? "Emitido" : item.state === "error" ? item.message : item.state === "subiendo" ? "Subiendo…" : item.student ? "Listo para emitir" : "Sin asignar" }}</span>
+              <div class="row__main"><strong>{{ item.file.name }}</strong><span>{{ item.studentId ? `→ ${bulkStudentName(item.studentId)}` : "Sin coincidencia: elígelo en el selector" }}</span></div>
+              <select v-model.number="item.studentId" class="mini-input bulk-select" :disabled="item.state === 'subiendo' || item.state === 'listo'" :aria-label="`Asignar estudiante para ${item.file.name}`">
+                <option :value="0">Elegir estudiante…</option>
+                <option v-for="person in bulkStudents" :key="person.id" :value="person.id">{{ person.fullName }}</option>
+              </select>
+              <div class="row__actions">
+                <span class="chip" :class="{ 'chip--ok': item.state === 'listo', 'chip--bad': item.state === 'error' || !item.studentId, 'chip--soft': item.state === 'pendiente' && item.studentId, 'chip--warn': item.state === 'subiendo' }">{{ item.state === "listo" ? "Emitido" : item.state === "error" ? item.message : item.state === "subiendo" ? "Subiendo…" : item.studentId ? "Listo para emitir" : "Sin asignar" }}</span>
+                <button v-if="item.state !== 'subiendo'" type="button" class="ghost-action ghost-action--small ghost-action--danger" @click="removeBulk(index)">×</button>
+              </div>
             </div>
             <div class="form-actions">
               <button type="button" class="ghost-action" @click="bulk = []">Limpiar</button>
-              <button type="button" class="primary-action" :disabled="busy || !bulk.some((item) => item.student && item.state === 'pendiente')" @click="runBulk">Emitir {{ bulk.filter((item) => item.student && item.state === "pendiente").length }} diplomas</button>
+              <button type="button" class="primary-action" :disabled="busy || !bulkReadyCount" @click="runBulk">Emitir {{ bulkReadyCount }} diplomas</button>
             </div>
           </div>
           </div>
         </details>
+        </template>
       </template>
 
       <!-- HERRAMIENTAS -->
@@ -1441,15 +1695,15 @@ onMounted(async () => {
     <transition name="modal">
       <div v-if="editing" class="modal" role="dialog" aria-modal="true" aria-labelledby="diploma" @click.self="editing = null">
         <form class="modal__card" @submit.prevent="saveDiploma">
-          <h3 id="diploma">{{ editing.id ? "Editar diploma" : "Emitir diploma" }}</h3>
-          <p>El estudiante lo verá en su campus con su identificador verificable y el botón para agregarlo a LinkedIn.</p>
+          <h3 id="diploma">{{ editing.id ? "Editar diploma" : isCodeup ? "Cargar diploma PDF (MINEDUC)" : "Emitir diploma" }}</h3>
+          <p>{{ isCodeup ? "Adjunta o reemplaza el PDF oficial del MINEDUC. El camper lo verá embebido en su campus y en su enlace de verificación." : "El estudiante lo verá en su campus con su identificador verificable y el botón para agregarlo a LinkedIn." }}</p>
           <label class="field">Título de la credencial<input v-model="editing.title" maxlength="160" required /></label>
           <div class="grid-2" style="margin-top: 12px">
             <label class="field">Fecha de emisión<input v-model="editing.issuedAt" type="date" required /></label>
             <label class="field">Horas<input v-model.number="editing.hours" type="number" min="1" max="400" /></label>
           </div>
-          <label class="field" style="margin-top: 12px">Competencias<input v-model="editing.skills" placeholder="Prompts, Agentes, Automatización" /><small>Separadas por comas. Aparecen en el diploma digital y en la verificación.</small></label>
-          <div class="field" style="margin-top: 12px">Diploma en PDF
+          <label class="field" style="margin-top: 12px">Competencias<input v-model="editing.skills" :placeholder="isCodeup ? 'Fullstack, JavaScript, Node.js, Bases de Datos' : 'Prompts, Agentes, Automatización'" /><small>Separadas por comas. Aparecen en el campus y en la verificación.</small></label>
+          <div class="field" style="margin-top: 12px">{{ isCodeup ? "PDF oficial del MINEDUC" : "Diploma en PDF" }}
             <div v-if="editing.uploading !== null" class="file-tile"><span class="file-tile__icon">PDF</span><div><strong>Subiendo… {{ editing.uploading }}%</strong><span class="progress"><i :style="{ width: `${editing.uploading}%` }"></i></span></div></div>
             <div v-else-if="editing.file" class="file-tile">
               <span class="file-tile__icon">PDF</span>
@@ -1459,13 +1713,13 @@ onMounted(async () => {
             <label v-else class="drop" @dragover.prevent @drop.prevent="attachDiplomaPdf($event.dataTransfer?.files?.[0])">
               <input type="file" accept="application/pdf,.pdf" @change="attachDiplomaPdf(($event.target as HTMLInputElement).files?.[0])" />
               <span class="drop__icon" aria-hidden="true"><AcademyIcon name="subir" /></span>
-              <strong>Arrastra el PDF o <u>elígelo</u></strong>
-              <small>Queda privado: solo el estudiante puede descargarlo.</small>
+              <strong>{{ isCodeup ? "Arrastra el PDF del MINEDUC o " : "Arrastra el PDF o " }}<u>elígelo</u></strong>
+              <small>{{ isCodeup ? "Solo PDF · se entrega íntegro en el campus y la verificación." : "Queda privado: solo el estudiante puede descargarlo." }}</small>
             </label>
           </div>
           <div class="form-actions">
             <button type="button" class="ghost-action" @click="editing = null">Cancelar</button>
-            <button type="submit" class="primary-action" :disabled="busy || editing.uploading !== null">{{ busy ? "Guardando…" : editing.id ? "Guardar cambios" : "Emitir diploma" }}</button>
+            <button type="submit" class="primary-action" :disabled="busy || editing.uploading !== null || (isCodeup && !editing.file)">{{ busy ? "Guardando…" : editing.id ? "Guardar cambios" : "Guardar diploma PDF" }}</button>
           </div>
         </form>
       </div>
@@ -1628,6 +1882,14 @@ onMounted(async () => {
 .manual[open] .manual__summary { border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
 .manual > .issue, .manual__bulk { padding: 20px 22px; }
 .manual__bulk { border-top: 1px solid rgba(255, 255, 255, 0.06); }
+.manual__bulk--open { margin-top: 22px; padding: 22px 0 0; }
+.bulk-date { display: grid; gap: 4px; color: var(--muted); font-size: 11px; flex: none; }
+.row--bulk { grid-template-columns: auto minmax(0, 1fr) minmax(170px, 230px) auto; }
+.bulk-select { max-width: 230px; width: 100%; }
+.row-pdf-upload { position: relative; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; overflow: hidden; }
+.row-pdf-upload input[type="file"] { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.row-pdf-upload.is-busy { opacity: 0.65; cursor: wait; }
+@media (max-width: 820px) { .row--bulk { grid-template-columns: auto minmax(0, 1fr); } .bulk-select { max-width: none; grid-column: 1 / -1; } }
 @media (min-width: 1180px) { .auto { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); } .auto__stage { position: sticky; top: 20px; } }
 .blocks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 14px; }
 .block { display: grid; gap: 14px; padding: 18px; border: 1px solid var(--line); border-radius: 20px; background: var(--card); }

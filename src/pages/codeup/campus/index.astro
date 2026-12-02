@@ -4,11 +4,10 @@ export const prerender = false;
 import LayoutNavbar from "~/layouts/LayoutNavbar.astro";
 import CampusIcon from "~/components/ai-academy/CampusIcon.astro";
 import CampusGraduationPanel from "~/components/ai-academy/CampusGraduationPanel.astro";
-import DiplomaReplica from "~/components/ai-academy/DiplomaReplica.astro";
 import { AI_ACADEMY_WHATSAPP } from "~/content/aiAcademy";
 import { SITE_URL } from "~/config/seo.mjs";
 import {
-  campusData, campusFileUrl, diplomaSignatureFor, embedUrl, formatDuration, linkedinAddUrl, linkedinShareUrl,
+  campusData, campusFileUrl, embedUrl, formatDiplomaDate, formatDuration, linkedinAddUrl, linkedinShareUrl,
   type CampusVideo, type CampusWorkshop,
 } from "~/lib/academy-campus";
 import "~/styles/index.css";
@@ -148,9 +147,43 @@ const help = `https://wa.me/${AI_ACADEMY_WHATSAPP}?text=${encodeURIComponent("¡
           <section class="campus__panel" role="tabpanel" data-panel="diplomas" aria-label="Diplomas">
             {current.diplomas.length ? current.diplomas.map((diploma) => {
               const url = verifyUrl(diploma.credentialId);
+              const viewPdfUrl = diploma.file ? campusFileUrl(diploma.file, false, "codeup") : "";
+              const downloadPdfUrl = diploma.file ? campusFileUrl(diploma.file, true, "codeup") : "";
               return (
                 <div class="campus__diploma">
-                  <DiplomaReplica fullName={student.fullName} title={diploma.title} hours={diploma.hours} issuedAt={diploma.issuedAt} credentialId={diploma.credentialId} verifyUrl={url} design={diploma.design} seal={diploma.seal} signature={diplomaSignatureFor(diploma.signature)} />
+                  <article class="cx-glass campus__pdf-card">
+                    <header class="campus__pdf-head">
+                      <div class="campus__pdf-title">
+                        <span class="campus__pdf-badge"><CampusIcon name="diploma" size={15} /> Diploma Oficial · MINEDUC</span>
+                        <h3>{diploma.title}</h3>
+                        <p>
+                          <strong>{student.fullName}</strong> · Emitido el {formatDiplomaDate(diploma.issuedAt)} · {diploma.hours} horas · Credencial <code>{diploma.credentialId}</code>
+                        </p>
+                      </div>
+                      {diploma.file && (
+                        <div class="campus__pdf-top-actions">
+                          <a class="cx-btn cx-btn--small" href={downloadPdfUrl} download>Descargar PDF ↓</a>
+                          <a class="cx-btn cx-btn--ghost cx-btn--small" href={viewPdfUrl} target="_blank" rel="noopener">Abrir PDF ↗</a>
+                        </div>
+                      )}
+                    </header>
+
+                    {diploma.file ? (
+                      <div class="campus__pdf-viewer">
+                        <iframe
+                          class="campus__pdf-frame"
+                          src={`${viewPdfUrl}#view=FitH`}
+                          title={`Diploma oficial PDF de ${student.fullName}: ${diploma.title}`}
+                          loading="lazy"
+                        ></iframe>
+                      </div>
+                    ) : (
+                      <div class="campus__pdf-missing">
+                        <p>Tu registro de diploma está emitido, pero el archivo PDF del MINEDUC aún está pendiente de carga.</p>
+                      </div>
+                    )}
+                  </article>
+
                   {diploma.skills.length > 0 && <ul class="cx-skills campus__skills">{diploma.skills.map((skill) => <li>{skill}</li>)}</ul>}
                   <div class="campus__diploma-actions">
                     <a class="cx-btn cx-btn--linkedin" href={linkedinAddUrl(diploma, url)} target="_blank" rel="noopener noreferrer">
@@ -158,8 +191,8 @@ const help = `https://wa.me/${AI_ACADEMY_WHATSAPP}?text=${encodeURIComponent("¡
                       Agregar a mi perfil de LinkedIn
                     </a>
                     <a class="cx-btn cx-btn--ghost" href={linkedinShareUrl(url)} target="_blank" rel="noopener noreferrer">Compartir publicación</a>
-                    {diploma.file && <a class="cx-btn cx-btn--ghost" href={campusFileUrl(diploma.file, true, "codeup")} download>Descargar PDF ↓</a>}
-                    {diploma.file && <a class="cx-btn cx-btn--ghost" href={campusFileUrl(diploma.file, false, "codeup")} target="_blank" rel="noopener">Ver PDF</a>}
+                    {diploma.file && <a class="cx-btn cx-btn--ghost" href={downloadPdfUrl} download>Descargar PDF ↓</a>}
+                    {diploma.file && <a class="cx-btn cx-btn--ghost" href={viewPdfUrl} target="_blank" rel="noopener">Ver PDF</a>}
                     <button type="button" class="cx-btn cx-btn--ghost" data-copy={url}>Copiar enlace de verificación</button>
                     <a class="campus__verify" href={url} target="_blank" rel="noopener">Ver página de verificación ↗</a>
                   </div>
@@ -168,8 +201,8 @@ const help = `https://wa.me/${AI_ACADEMY_WHATSAPP}?text=${encodeURIComponent("¡
             }) : (
               <div class="cx-glass campus__locked">
                 <span class="campus__lock" aria-hidden="true"><CampusIcon name="candado" size={28} /></span>
-                <h3>Tu diploma se desbloquea al completar el módulo</h3>
-                <p>Cuando el equipo valide tus entregables y emita tu diploma, aparecerá aquí con su identificador verificable y botón para LinkedIn.</p>
+                <h3>Tu diploma oficial del MINEDUC aparecerá aquí</h3>
+                <p>Cuando el equipo cargue el PDF oficial de tu diploma del MINEDUC, podrás verlo, descargarlo y agregarlo a tu perfil de LinkedIn desde esta sección.</p>
                 <div class="campus__lock-bar" aria-hidden="true"><i style={`width: ${Math.max(6, progressOf(current))}%`}></i></div>
               </div>
             )}
@@ -487,6 +520,17 @@ const help = `https://wa.me/${AI_ACADEMY_WHATSAPP}?text=${encodeURIComponent("¡
   .campus__panel { display: grid; gap: 1.4rem; }
   .campus__panel[hidden] { display: none; }
   .campus__diploma { display: grid; justify-self: center; justify-items: center; gap: 1.2rem; width: min(100%, 60rem); }
+  .campus__pdf-card { width: 100%; display: grid; gap: 1rem; padding: clamp(1.1rem, 2.5vw, 1.6rem); border-color: color-mix(in srgb, var(--cx-accent) 42%, transparent); }
+  .campus__pdf-head { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 1rem; }
+  .campus__pdf-title { display: grid; gap: 0.4rem; }
+  .campus__pdf-badge { display: inline-flex; align-items: center; gap: 0.45rem; justify-self: start; padding: 0.3rem 0.75rem; border: 1px solid rgb(0 170 128 / 45%); border-radius: 999px; color: #7fffdc; background: rgb(0 170 128 / 14%); font: 800 0.65rem/1.2 Menlo, Monaco, Consolas, monospace; letter-spacing: 0.08em; text-transform: uppercase; }
+  .campus__pdf-title h3 { margin: 0.2rem 0 0; font-size: clamp(1.35rem, 3vw, 1.85rem); line-height: 1.1; letter-spacing: -0.03em; }
+  .campus__pdf-title p { margin: 0; color: var(--cx-text); font-size: 0.88rem; line-height: 1.5; }
+  .campus__pdf-title code { color: #dff5ff; font-size: 0.82rem; }
+  .campus__pdf-top-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  .campus__pdf-viewer { width: 100%; border: 1px solid rgb(223 245 255 / 16%); border-radius: 1rem; overflow: hidden; background: #070d24; box-shadow: 0 1.4rem 3.5rem rgb(0 0 0 / 45%); }
+  .campus__pdf-frame { display: block; width: 100%; height: clamp(26rem, 68vh, 46rem); border: 0; background: #0b132b; }
+  .campus__pdf-missing { padding: 1.4rem; border: 1px dashed var(--cx-line); border-radius: 1rem; color: var(--cx-text); text-align: center; }
   .campus__skills { justify-content: center; margin-top: -0.3rem; }
   .campus__diploma-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.6rem; }
   .campus__verify { color: #57bbff; font-size: 0.85rem; font-weight: 700; text-decoration: none; }

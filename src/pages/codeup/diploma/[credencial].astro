@@ -2,21 +2,18 @@
 export const prerender = false;
 
 import LayoutNavbar from "~/layouts/LayoutNavbar.astro";
-import DiplomaReplica from "~/components/ai-academy/DiplomaReplica.astro";
-import type { DiplomaDesign, DiplomaSeal, DiplomaSignature } from "~/lib/academy-diploma";
 import CampusIcon from "~/components/ai-academy/CampusIcon.astro";
 import { SITE_URL } from "~/config/seo.mjs";
 import { AI_ACADEMY_WHATSAPP } from "~/content/aiAcademy";
-import { diplomaSignatureFor, formatDiplomaDate, linkedinShareUrl, verifyDiploma } from "~/lib/academy-campus";
+import { formatDiplomaDate, linkedinShareUrl, verifyDiploma } from "~/lib/academy-campus";
 import "~/styles/index.css";
 import "~/styles/codeup-campus.css";
 
 type Verified = {
   credentialId: string; status: string; title: string; issuedAt: string; hours: number; skills: string[];
+  hasPdf?: boolean;
+  file?: { name: string; size: number; isUploaded?: boolean } | null;
   student: { fullName: string }; workshop: { code: string; title: string; slug: string; accent: string; program?: string };
-  design?: Partial<DiplomaDesign> | null;
-  seal?: DiplomaSeal | null;
-  signature?: DiplomaSignature | null;
 };
 
 const credencial = String(Astro.params.credencial ?? "").toUpperCase().slice(0, 40);
@@ -25,6 +22,8 @@ if (!diploma) Astro.response.status = 404;
 
 const revoked = diploma?.status === "revocado";
 const url = `${SITE_URL}/codeup/diploma/${credencial}/`;
+const pdfViewUrl = diploma?.hasPdf && !revoked ? `/codeup/diploma/pdf/${diploma.credentialId}/` : "";
+const pdfDownloadUrl = pdfViewUrl ? `${pdfViewUrl}?dl=1` : "";
 const title = diploma ? `${diploma.student.fullName} · ${diploma.title} | CodeUp Campuslands` : "Diploma no encontrado | CodeUp Campuslands";
 const description = diploma
   ? `${diploma.student.fullName} completó ${diploma.title} en CodeUp de Campuslands Guatemala (${diploma.hours} horas). Credencial ${diploma.credentialId}.`
@@ -46,23 +45,58 @@ const dataFooter = {
           <div class:list={["verify__stamp", revoked && "is-revoked"]} role="status">
             <span aria-hidden="true">{revoked ? <CampusIcon name="cerrar" size={18} /> : <CampusIcon name="check" size={18} />}</span>
             <div>
-              <strong>{revoked ? "Credencial revocada" : "Credencial verificada"}</strong>
-              <small>{revoked ? "Este diploma ya no es válido. Si crees que es un error, escríbenos." : "Emitida por Campuslands Guatemala · CodeUp"}</small>
+              <strong>{revoked ? "Credencial revocada" : "Credencial verificada · Diploma Oficial MINEDUC"}</strong>
+              <small>{revoked ? "Este diploma ya no es válido. Si crees que es un error, escríbenos." : "Respaldado por Campuslands Guatemala · CodeUp"}</small>
             </div>
           </div>
 
           <h1 class="verify__sr">Diploma de {diploma.student.fullName}: {diploma.title}</h1>
-          <DiplomaReplica fullName={diploma.student.fullName} title={diploma.title} hours={diploma.hours} issuedAt={diploma.issuedAt} credentialId={diploma.credentialId} verifyUrl={url} design={diploma.design} seal={diploma.seal} signature={diplomaSignatureFor(diploma.signature)} revoked={revoked} />
+
+          <article class:list={["cx-glass verify__doc", revoked && "is-revoked"]}>
+            <header class="verify__doc-head">
+              <div>
+                <span class="verify__doc-kicker">{revoked ? "DOCUMENTO REVOCADO" : "DIPLOMA OFICIAL · MINEDUC"}</span>
+                <h2>{diploma.title}</h2>
+                <p>Otorgado a <strong>{diploma.student.fullName}</strong></p>
+              </div>
+              {pdfViewUrl && (
+                <div class="verify__doc-actions">
+                  <a class="cx-btn cx-btn--small" href={pdfDownloadUrl} download>Descargar PDF ↓</a>
+                  <a class="cx-btn cx-btn--ghost cx-btn--small" href={pdfViewUrl} target="_blank" rel="noopener">Abrir PDF ↗</a>
+                </div>
+              )}
+            </header>
+
+            {revoked ? (
+              <div class="verify__doc-notice">
+                <p>Esta credencial fue revocada por Campuslands Guatemala y su documento PDF ya no está disponible públicamente.</p>
+              </div>
+            ) : pdfViewUrl ? (
+              <div class="verify__pdf-viewer">
+                <iframe
+                  class="verify__pdf-frame"
+                  src={`${pdfViewUrl}#view=FitH`}
+                  title={`Diploma oficial PDF de ${diploma.student.fullName}`}
+                ></iframe>
+              </div>
+            ) : (
+              <div class="verify__doc-notice">
+                <p>Esta credencial está verificada y registrada a nombre de <strong>{diploma.student.fullName}</strong>. El archivo PDF del MINEDUC aún no ha sido adjuntado.</p>
+              </div>
+            )}
+          </article>
+
           <dl class="cx-glass verify__meta">
             <div><dt>Otorgado a</dt><dd>{diploma.student.fullName}</dd></div>
             <div><dt>Emitido</dt><dd>{formatDiplomaDate(diploma.issuedAt)}</dd></div>
             <div><dt>ID de credencial</dt><dd>{diploma.credentialId}</dd></div>
             <div><dt>Horas</dt><dd>{diploma.hours}</dd></div>
-            <div><dt>Emisor</dt><dd>Campuslands Guatemala · CodeUp</dd></div>
+            <div><dt>Emisor</dt><dd>Campuslands Guatemala · CodeUp (MINEDUC)</dd></div>
           </dl>
           {diploma.skills.length > 0 && <ul class="cx-skills">{diploma.skills.map((skill) => <li>{skill}</li>)}</ul>}
 
           <div class="verify__actions">
+            {pdfDownloadUrl && <a class="cx-btn" href={pdfDownloadUrl} download>Descargar diploma PDF ↓</a>}
             {!revoked && <a class="cx-btn cx-btn--linkedin" href={linkedinShareUrl(url)} target="_blank" rel="noopener noreferrer">Compartir en LinkedIn</a>}
             <a class="cx-btn cx-btn--ghost" href="/joinUs/">Conocer Sé un Camper · CodeUp →</a>
           </div>
@@ -81,7 +115,7 @@ const dataFooter = {
 
 <style>
   .verify { display: grid; place-items: center; padding: clamp(2.5rem, 7vw, 5rem) 0; }
-  .verify__shell { display: grid; gap: 1.4rem; max-width: 56rem; }
+  .verify__shell { display: grid; gap: 1.4rem; max-width: 58rem; }
 
   .verify__stamp { display: flex; align-items: center; gap: 0.9rem; justify-self: start; padding: 0.7rem 1.1rem 0.7rem 0.7rem; border: 1px solid rgb(0 170 128 / 45%); border-radius: 999px; background: rgb(0 170 128 / 12%); }
   .verify__stamp > span { display: grid; width: 2.4rem; height: 2.4rem; place-items: center; border-radius: 50%; color: #050507; background: #00aa80; font-weight: 900; box-shadow: 0 0 1.4rem rgb(0 170 128 / 50%); }
@@ -90,6 +124,18 @@ const dataFooter = {
   .verify__stamp.is-revoked { border-color: rgb(255 100 120 / 45%); background: rgb(255 67 91 / 8%); }
   .verify__stamp.is-revoked > span { background: #ff8a9b; box-shadow: none; }
   .verify__stamp.is-revoked strong { color: #ffc4cc; }
+
+  .verify__doc { display: grid; gap: 1.1rem; padding: clamp(1.2rem, 2.8vw, 1.8rem); border-color: color-mix(in srgb, var(--cx-accent) 42%, transparent); }
+  .verify__doc.is-revoked { border-color: rgb(255 100 120 / 40%); }
+  .verify__doc-head { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 1rem; }
+  .verify__doc-kicker { display: inline-block; color: #7fffdc; font: 800 0.66rem/1.3 Menlo, Monaco, Consolas, monospace; letter-spacing: 0.14em; }
+  .verify__doc.is-revoked .verify__doc-kicker { color: #ffc4cc; }
+  .verify__doc-head h2 { margin: 0.35rem 0 0; font-size: clamp(1.4rem, 3.2vw, 2rem); line-height: 1.08; letter-spacing: -0.035em; }
+  .verify__doc-head p { margin: 0.35rem 0 0; color: var(--cx-text); font-size: 0.95rem; }
+  .verify__doc-actions { display: flex; flex-wrap: wrap; gap: 0.55rem; }
+  .verify__pdf-viewer { width: 100%; border: 1px solid rgb(223 245 255 / 16%); border-radius: 1rem; overflow: hidden; background: #070d24; box-shadow: 0 1.5rem 3.5rem rgb(0 0 0 / 45%); }
+  .verify__pdf-frame { display: block; width: 100%; height: clamp(28rem, 72vh, 48rem); border: 0; background: #0b132b; }
+  .verify__doc-notice { padding: 1.5rem; border: 1px dashed var(--cx-line); border-radius: 1rem; color: var(--cx-text); text-align: center; line-height: 1.6; }
 
   .verify__actions { display: flex; flex-wrap: wrap; gap: 0.7rem; }
   .verify__sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
