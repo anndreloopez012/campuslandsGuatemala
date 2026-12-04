@@ -232,6 +232,10 @@ const DOODLES = [
     const endpoint = container.dataset.endpoint || "/codeup/campus/graduacion/";
 
     container.querySelectorAll<HTMLElement>("[data-grad-item]").forEach((card) => {
+      if (card.dataset.gradBound === "1") return;
+      card.dataset.gradBound = "1";
+      let isSubmitting = false;
+
       const form = card.querySelector<HTMLFormElement>("[data-grad-form]");
       const preview = card.querySelector<HTMLElement>("[data-grad-preview]");
       const previewImg = card.querySelector<HTMLImageElement>("[data-preview-img]");
@@ -284,7 +288,17 @@ const DOODLES = [
 
       form?.addEventListener("submit", async (event) => {
         event.preventDefault();
-        if (!form || !submitBtn) return;
+        if (!form || !submitBtn || isSubmitting) return;
+        const selectedPhoto = inputPhoto?.files?.[0];
+        if (selectedPhoto && selectedPhoto.size > 12 * 1024 * 1024) {
+          if (feedback) {
+            feedback.textContent = "La fotografía supera los 12 MB. Elige una imagen más ligera (JPG, PNG o WebP).";
+            feedback.className = "grad-form__feedback is-err";
+            feedback.hidden = false;
+          }
+          return;
+        }
+        isSubmitting = true;
         if (feedback) {
           feedback.hidden = true;
           feedback.className = "grad-form__feedback";
@@ -317,6 +331,7 @@ const DOODLES = [
             feedback.hidden = false;
           }
         } finally {
+          isSubmitting = false;
           submitBtn.disabled = false;
           submitBtn.innerHTML = originalText;
         }

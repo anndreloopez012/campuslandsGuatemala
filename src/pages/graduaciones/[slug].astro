@@ -986,7 +986,8 @@ const DOODLE_OPTIONS = [
 <script>
   function initTechnologicalChalkboard() {
     const root = document.querySelector<HTMLElement>("[data-chalkboard-page]");
-    if (!root) return;
+    if (!root || root.dataset.chalkBound === "1") return;
+    root.dataset.chalkBound = "1";
 
     const slate = root.querySelector<HTMLElement>("[data-chalk-slate]");
     const zoomStage = root.querySelector<HTMLElement>("[data-zoom-stage]");
