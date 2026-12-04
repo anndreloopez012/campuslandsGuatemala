@@ -27,8 +27,12 @@ const graduations = ref<AcademyGraduation[]>([]);
 const canManageAdmins = ref(false);
 const search = ref("");
 const filter = ref<"todos" | "activos" | "pendientes" | "bloqueados">("todos");
+const programFilter = ref<"todos" | "ai-academy" | "codeup" | "sin-asignar">("todos");
 const busy = ref(false);
 const uploadingPhoto = ref(false);
+
+const aiWorkshops = computed(() => props.workshops.filter((item) => (item.program || "ai-academy") !== "codeup"));
+const codeupWorkshops = computed(() => props.workshops.filter((item) => item.program === "codeup"));
 
 const FRAME_STYLES: { value: GraduationFrameStyle; label: string }[] = [
   { value: "polaroid", label: "Polaroid clásica" },
@@ -61,7 +65,14 @@ const visible = computed(() => users.value
   .filter((person) => filter.value === "todos"
     || (filter.value === "bloqueados" && person.blocked)
     || (filter.value === "pendientes" && !person.blocked && person.mustChangePassword)
-    || (filter.value === "activos" && !person.blocked && !person.mustChangePassword)));
+    || (filter.value === "activos" && !person.blocked && !person.mustChangePassword))
+  .filter((person) => {
+    if (role.value !== "student" || programFilter.value === "todos") return true;
+    const enrolled = person.workshops ?? [];
+    if (programFilter.value === "sin-asignar") return enrolled.length === 0;
+    if (programFilter.value === "codeup") return enrolled.some((w) => w.program === "codeup");
+    return enrolled.some((w) => (w.program || "ai-academy") !== "codeup");
+  }));
 
 async function load() {
   loading.value = true;
@@ -69,7 +80,9 @@ async function load() {
   try {
     const [result, grads] = await Promise.all([
       props.api.academyUsers(role.value),
-      role.value === "student" ? props.api.academyGraduations("all").catch(() => []) : Promise.resolve([]),
+      role.value === "student"
+        ? props.api.graduations("all").then((res) => res?.graduations ?? []).catch(() => [])
+        : Promise.resolve([]),
     ]);
     users.value = result.users;
     canManageAdmins.value = result.canManageAdmins;
@@ -81,7 +94,7 @@ async function load() {
   }
 }
 
-watch(role, () => { search.value = ""; filter.value = "todos"; void load(); });
+watch(role, () => { search.value = ""; filter.value = "todos"; programFilter.value = "todos"; void load(); });
 
 // Estado del apartado de graduación dentro del usuario del camper
 const gradForm = reactive({
@@ -150,13 +163,13 @@ async function syncCamperGraduation(studentId: number) {
   if (!gradForm.graduationId) return false;
   let targetEntryId = gradForm.entryId;
   if (!targetEntryId) {
-    await props.api.assignAcademyGraduationStudents(gradForm.graduationId, { students: [studentId] });
-    const detail = await props.api.academyGraduationDetail(gradForm.graduationId);
+    await props.api.assignGraduationStudents(gradForm.graduationId, { students: [studentId] });
+    const detail = await props.api.graduationDetail(gradForm.graduationId);
     const createdEntry = detail.entries.find((e) => e.student?.id === studentId);
     targetEntryId = createdEntry?.id ?? 0;
   }
   if (targetEntryId) {
-    await props.api.updateAcademyGraduationEntry(targetEntryId, {
+    await props.api.updateGraduationEntry(gradForm.graduationId, targetEntryId, {
       photo: gradForm.photoId,
       message: gradForm.message,
       tagline: gradForm.tagline,
@@ -174,7 +187,31 @@ const creating = ref(false);
 const form = reactive({ fullName: "", email: "", phone: "", password: "", workshops: [] as string[], blocks: {} as Record<string, number> });
 const formError = ref("");
 const showPassword = ref(false);
-const created = ref<{ fullName: string; email: string; password: string; phone: string; reset?: boolean; active?: boolean } | null>(null);
+const created = ref<{ fullName: string; email: string; password: string; phone: string; reset?: boolean; active?: boolean; programs?: ("ai-academy" | "codeup")[] } | null>(null);
+
+function programsForKeys(keys: string[]): ("ai-academy" | "codeup")[] {
+  const set = new Set<"ai-academy" | "codeup">();
+  for (const key of keys) {
+    const found = props.workshops.find((w) => w.key === key);
+    if (found) set.add(found.program === "codeup" ? "codeup" : "ai-academy");
+  }
+  return [...set];
+}
+
+function toggleGroup(target: string[], list: AcademyWorkshop[], blocksMap?: Record<string, number>) {
+  const keys = list.map((w) => w.key);
+  const allSelected = keys.length > 0 && keys.every((key) => target.includes(key));
+  if (allSelected) {
+    for (let i = target.length - 1; i >= 0; i -= 1) {
+      if (keys.includes(target[i])) target.splice(i, 1);
+    }
+  } else {
+    for (const w of list) {
+      if (!target.includes(w.key)) target.push(w.key);
+      if (blocksMap && !blocksMap[w.key] && w.blocks?.[0]?.id) blocksMap[w.key] = w.blocks[0].id;
+    }
+  }
+}
 
 const passwordProblem = (value: string) => (!value ? "" : value.length < 8 || !/[A-Za-z]/.test(value) || !/\d/.test(value) ? "La contraseña necesita al menos 8 caracteres, con letras y números." : "");
 function generatePassword() {
@@ -202,7 +239,7 @@ async function create() {
     if (role.value === "student" && gradForm.graduationId) {
       await syncCamperGraduation(result.id);
     }
-    created.value = { fullName: result.fullName, email: result.email, password: result.temporaryPassword, phone: form.phone, active: result.active };
+    created.value = { fullName: result.fullName, email: result.email, password: result.temporaryPassword, phone: form.phone, active: result.active, programs: programsForKeys(form.workshops) };
     say(role.value === "student" ? "Estudiante creado." : "Administrador creado.");
     emit("changed");
     await load();
@@ -287,7 +324,8 @@ async function resetPassword(person: AcademyPerson) {
   if (!await askConfirm({ title: `¿Nueva contraseña temporal para ${person.fullName}?`, text: "La contraseña actual dejará de funcionar.", confirmText: "Generar" })) return;
   try {
     const result = await props.api.resetAcademyPassword(person.id);
-    created.value = { fullName: person.fullName, email: person.email, password: result.temporaryPassword, phone: person.phone, reset: true };
+    const progs = [...new Set((person.workshops ?? []).map((w) => (w.program === "codeup" ? "codeup" : "ai-academy")))];
+    created.value = { fullName: person.fullName, email: person.email, password: result.temporaryPassword, phone: person.phone, reset: true, programs: progs };
     creating.value = true;
     await load();
   } catch (value) {
@@ -296,7 +334,15 @@ async function resetPassword(person: AcademyPerson) {
 }
 
 // ---------------------------------------------------------------- mensaje de bienvenida
-const loginUrl = computed(() => `${window.location.origin}${role.value === "student" ? "/ai-academy/acceso" : "/blog-admin"}`);
+const loginUrl = computed(() => {
+  if (role.value !== "student") return `${window.location.origin}/blog-admin/`;
+  const progs = created.value?.programs ?? [];
+  if (progs.includes("codeup") && !progs.includes("ai-academy")) return `${window.location.origin}/codeup/acceso/`;
+  if (progs.includes("codeup") && progs.includes("ai-academy")) {
+    return `CodeUp: ${window.location.origin}/codeup/acceso/ · AI Academy: ${window.location.origin}/ai-academy/acceso/`;
+  }
+  return `${window.location.origin}/ai-academy/acceso/`;
+});
 const welcome = computed(() => {
   if (!created.value) return "";
   const first = created.value.fullName.split(" ")[0];
@@ -325,6 +371,12 @@ onMounted(load);
         <button type="button" :class="{ active: role === 'admin' }" @click="role = 'admin'">Administradores</button>
       </nav>
       <label class="field users__search"><input v-model="search" placeholder="Buscar por nombre o correo" aria-label="Buscar" /></label>
+      <select v-if="role === 'student'" v-model="programFilter" class="users__filter" aria-label="Filtrar por programa">
+        <option value="todos">Todos los programas</option>
+        <option value="ai-academy">AI Academy (Talleres IA)</option>
+        <option value="codeup">CodeUp (Módulos)</option>
+        <option value="sin-asignar">Sin talleres ni módulos</option>
+      </select>
       <select v-model="filter" class="users__filter" aria-label="Filtrar">
         <option value="todos">Todas</option>
         <option value="activos">Activas</option>
@@ -366,7 +418,15 @@ onMounted(load);
           <span v-if="person.blocked" class="chip chip--bad">Bloqueada</span>
           <span v-else-if="person.mustChangePassword" class="chip chip--warn">Debe cambiar contraseña</span>
           <span v-else class="chip chip--ok">Activa</span>
-          <span v-for="item in person.workshops ?? []" :key="item.key" class="chip" :style="{ '--accent': item.accent }" :title="`${item.title}${item.block ? ` · ${item.block.name}` : ''}`">{{ item.code }}<small v-if="item.block" class="chip__block">{{ item.block.name }}</small></span>
+          <span
+            v-for="item in person.workshops ?? []"
+            :key="item.key"
+            class="chip"
+            :style="{ '--accent': item.accent || (item.program === 'codeup' ? '#2CAAFF' : '#7A3CFF') }"
+            :title="`${item.program === 'codeup' ? 'CodeUp' : 'AI Academy'} · ${item.title}${item.block ? ` · ${item.block.name}` : ''}`"
+          >
+            {{ item.code }}<small v-if="item.block" class="chip__block">{{ item.block.name }}</small>
+          </span>
           <span
             v-for="grad in person.graduations ?? []"
             :key="`grad-${grad.entryId}`"
@@ -434,17 +494,47 @@ onMounted(load);
               <small>{{ form.password ? "La cuenta queda activa de una vez con esta contraseña." : "Sin contraseña, se genera una temporal y debe cambiarla al primer ingreso." }} Mínimo 8 caracteres, con letras y números.</small>
             </div>
             <template v-if="role === 'student'">
-              <div class="field" style="margin-top: 14px">Talleres
-                <div class="wpick">
-                  <label v-for="workshop in workshops" :key="workshop.key" class="wpick__item" :class="{ active: form.workshops.includes(workshop.key) }" :style="{ '--accent': workshop.accent }">
-                    <input v-model="form.workshops" type="checkbox" :value="workshop.key" />
-                    <span class="chip">{{ workshop.code }}</span>
-                    <span>{{ workshop.title }}</span>
-                    <select v-if="form.workshops.includes(workshop.key)" v-model.number="form.blocks[workshop.key]" class="wpick__block" aria-label="Bloque" @click.stop>
-                      <option :value="undefined">{{ workshop.blocks?.[0]?.name ?? "Bloque 1" }}</option>
-                      <option v-for="block in (workshop.blocks ?? []).slice(1)" :key="block.id" :value="block.id">{{ block.name }}</option>
-                    </select>
-                  </label>
+              <div class="field" style="margin-top: 14px">Asociar a AI Academy y CodeUp
+                <div class="wpick-groups">
+                  <div v-if="aiWorkshops.length" class="wpick-group">
+                    <div class="wpick-group__head">
+                      <span><strong>AI Academy</strong> · Talleres de IA ({{ aiWorkshops.filter((w) => form.workshops.includes(w.key)).length }}/{{ aiWorkshops.length }})</span>
+                      <button type="button" class="link-action" @click="toggleGroup(form.workshops, aiWorkshops, form.blocks)">
+                        {{ aiWorkshops.every((w) => form.workshops.includes(w.key)) ? "Quitar todos" : "Seleccionar todos" }}
+                      </button>
+                    </div>
+                    <div class="wpick">
+                      <label v-for="workshop in aiWorkshops" :key="workshop.key" class="wpick__item" :class="{ active: form.workshops.includes(workshop.key) }" :style="{ '--accent': workshop.accent || '#7A3CFF' }">
+                        <input v-model="form.workshops" type="checkbox" :value="workshop.key" />
+                        <span class="chip">{{ workshop.code }}</span>
+                        <span>{{ workshop.title }}</span>
+                        <select v-if="form.workshops.includes(workshop.key)" v-model.number="form.blocks[workshop.key]" class="wpick__block" aria-label="Bloque" @click.stop>
+                          <option :value="undefined">{{ workshop.blocks?.[0]?.name ?? "Bloque 1" }}</option>
+                          <option v-for="block in (workshop.blocks ?? []).slice(1)" :key="block.id" :value="block.id">{{ block.name }}</option>
+                        </select>
+                      </label>
+                    </div>
+                  </div>
+
+                  <div v-if="codeupWorkshops.length" class="wpick-group wpick-group--codeup">
+                    <div class="wpick-group__head">
+                      <span><strong>CodeUp</strong> · Módulos de desarrollo ({{ codeupWorkshops.filter((w) => form.workshops.includes(w.key)).length }}/{{ codeupWorkshops.length }})</span>
+                      <button type="button" class="link-action" @click="toggleGroup(form.workshops, codeupWorkshops, form.blocks)">
+                        {{ codeupWorkshops.every((w) => form.workshops.includes(w.key)) ? "Quitar todos" : "Seleccionar todos" }}
+                      </button>
+                    </div>
+                    <div class="wpick">
+                      <label v-for="workshop in codeupWorkshops" :key="workshop.key" class="wpick__item" :class="{ active: form.workshops.includes(workshop.key) }" :style="{ '--accent': workshop.accent || '#2CAAFF' }">
+                        <input v-model="form.workshops" type="checkbox" :value="workshop.key" />
+                        <span class="chip">{{ workshop.code }}</span>
+                        <span>{{ workshop.title }}</span>
+                        <select v-if="form.workshops.includes(workshop.key)" v-model.number="form.blocks[workshop.key]" class="wpick__block" aria-label="Cohorte o bloque" @click.stop>
+                          <option :value="undefined">{{ workshop.blocks?.[0]?.name ?? "Bloque 1" }}</option>
+                          <option v-for="block in (workshop.blocks ?? []).slice(1)" :key="block.id" :value="block.id">{{ block.name }}</option>
+                        </select>
+                      </label>
+                    </div>
+                  </div>
                 </div>
               </div>
 
@@ -528,16 +618,45 @@ onMounted(load);
             </div>
             <small>Si la escribes, reemplaza la actual y la cuenta queda activa sin pedir cambio.</small>
           </div>
-          <div v-if="editing.role === 'student'" class="field" style="margin-top: 14px">Talleres y módulos inscritos
-            <div class="wpick">
-              <label v-for="workshop in workshops" :key="workshop.key" class="wpick__item" :class="{ active: editForm.workshops.includes(workshop.key) }" :style="{ '--accent': workshop.accent }">
-                <input v-model="editForm.workshops" type="checkbox" :value="workshop.key" />
-                <span class="chip">{{ workshop.code }}</span>
-                <span>{{ workshop.title }}</span>
-                <select v-if="editForm.workshops.includes(workshop.key) && workshop.blocks?.length" v-model.number="editForm.blocks[workshop.key]" class="wpick__block" aria-label="Bloque" @click.stop>
-                  <option v-for="block in workshop.blocks" :key="block.id" :value="block.id">{{ block.name }}</option>
-                </select>
-              </label>
+          <div v-if="editing.role === 'student'" class="field" style="margin-top: 14px">Talleres de AI Academy y módulos de CodeUp
+            <div class="wpick-groups">
+              <div v-if="aiWorkshops.length" class="wpick-group">
+                <div class="wpick-group__head">
+                  <span><strong>AI Academy</strong> · Talleres de IA ({{ aiWorkshops.filter((w) => editForm.workshops.includes(w.key)).length }}/{{ aiWorkshops.length }})</span>
+                  <button type="button" class="link-action" @click="toggleGroup(editForm.workshops, aiWorkshops, editForm.blocks)">
+                    {{ aiWorkshops.every((w) => editForm.workshops.includes(w.key)) ? "Quitar todos" : "Seleccionar todos" }}
+                  </button>
+                </div>
+                <div class="wpick">
+                  <label v-for="workshop in aiWorkshops" :key="workshop.key" class="wpick__item" :class="{ active: editForm.workshops.includes(workshop.key) }" :style="{ '--accent': workshop.accent || '#7A3CFF' }">
+                    <input v-model="editForm.workshops" type="checkbox" :value="workshop.key" />
+                    <span class="chip">{{ workshop.code }}</span>
+                    <span>{{ workshop.title }}</span>
+                    <select v-if="editForm.workshops.includes(workshop.key) && workshop.blocks?.length" v-model.number="editForm.blocks[workshop.key]" class="wpick__block" aria-label="Bloque" @click.stop>
+                      <option v-for="block in workshop.blocks" :key="block.id" :value="block.id">{{ block.name }}</option>
+                    </select>
+                  </label>
+                </div>
+              </div>
+
+              <div v-if="codeupWorkshops.length" class="wpick-group wpick-group--codeup">
+                <div class="wpick-group__head">
+                  <span><strong>CodeUp</strong> · Módulos de desarrollo ({{ codeupWorkshops.filter((w) => editForm.workshops.includes(w.key)).length }}/{{ codeupWorkshops.length }})</span>
+                  <button type="button" class="link-action" @click="toggleGroup(editForm.workshops, codeupWorkshops, editForm.blocks)">
+                    {{ codeupWorkshops.every((w) => editForm.workshops.includes(w.key)) ? "Quitar todos" : "Seleccionar todos" }}
+                  </button>
+                </div>
+                <div class="wpick">
+                  <label v-for="workshop in codeupWorkshops" :key="workshop.key" class="wpick__item" :class="{ active: editForm.workshops.includes(workshop.key) }" :style="{ '--accent': workshop.accent || '#2CAAFF' }">
+                    <input v-model="editForm.workshops" type="checkbox" :value="workshop.key" />
+                    <span class="chip">{{ workshop.code }}</span>
+                    <span>{{ workshop.title }}</span>
+                    <select v-if="editForm.workshops.includes(workshop.key) && workshop.blocks?.length" v-model.number="editForm.blocks[workshop.key]" class="wpick__block" aria-label="Cohorte o bloque" @click.stop>
+                      <option v-for="block in workshop.blocks" :key="block.id" :value="block.id">{{ block.name }}</option>
+                    </select>
+                  </label>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -650,6 +769,11 @@ onMounted(load);
 .person__grad-preview small { display: block; color: #f3e5ab; font-size: 11px; font-weight: 700; margin-bottom: 3px; }
 .person__grad-preview p { margin: 0; color: rgba(248, 250, 252, 0.86); font-size: 12px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .person footer { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 12px; border-top: 1px solid rgba(255, 255, 255, 0.06); }
+.wpick-groups { display: grid; gap: 12px; }
+.wpick-group { display: grid; gap: 8px; padding: 12px; border: 1px solid rgba(122, 60, 255, 0.25); border-radius: 14px; background: rgba(122, 60, 255, 0.05); }
+.wpick-group--codeup { border-color: rgba(44, 170, 255, 0.28); background: rgba(44, 170, 255, 0.05); }
+.wpick-group__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); }
+.wpick-group__head strong { color: #fff; font-size: 13px; }
 .wpick { display: grid; gap: 6px; }
 .wpick__item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 12px; color: #fff; font-size: 13px; font-weight: 600; cursor: pointer; transition: border-color 0.2s, background 0.2s; }
 .wpick__item.active { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }

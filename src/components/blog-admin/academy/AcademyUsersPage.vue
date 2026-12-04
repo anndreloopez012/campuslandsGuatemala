@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import type { AcademyWorkshop, BlogAdminApi } from "../../../lib/blog-admin";
 import AcademyUsers from "./AcademyUsers.vue";
 
-// Página propia de cuentas: administradores del panel y estudiantes del campus de AI Academy.
+// Página propia de cuentas: administradores del panel y estudiantes de AI Academy y CodeUp.
 const props = defineProps<{ api: BlogAdminApi }>();
 const emit = defineEmits<{ (e: "notice", message: string, type?: "success" | "error"): void }>();
 
 const workshops = ref<AcademyWorkshop[]>([]);
 const totals = ref({ students: 0, admins: 0 });
+const aiCount = computed(() => workshops.value.filter((w) => (w.program || "ai-academy") !== "codeup").length);
+const codeupCount = computed(() => workshops.value.filter((w) => w.program === "codeup").length);
 
 async function load() {
   try {
@@ -39,7 +41,7 @@ onMounted(load);
     <dl class="stats">
       <div class="is-green"><dt>{{ totals.students }}</dt><dd>estudiantes</dd></div>
       <div class="is-violet"><dt>{{ totals.admins }}</dt><dd>administradores</dd></div>
-      <div class="is-blue"><dt>{{ workshops.length }}</dt><dd>talleres</dd></div>
+      <div class="is-blue"><dt>{{ workshops.length }}</dt><dd>{{ aiCount }} AI Academy · {{ codeupCount }} CodeUp</dd></div>
     </dl>
     <AcademyUsers :api="api" :workshops="workshops" @notice="(message, type) => emit('notice', message, type)" @changed="load" />
   </section>
