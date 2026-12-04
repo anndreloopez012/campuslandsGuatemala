@@ -82,9 +82,26 @@ export type CampusWorkshop = {
 };
 export type CampusData = {
   student: { id: number; email: string; fullName: string; mustChangePassword: boolean };
+  programs?: CampusProgram[];
   workshops: CampusWorkshop[];
   graduations?: CampusStudentGraduation[];
 };
+
+// Detecta si el estudiante entró por el campus equivocado (ej. camper de CodeUp entrando por AI Academy)
+// y devuelve el programa al que corresponde redirigirlo automáticamente.
+export function alternateProgramFor(data: CampusData, current: CampusProgram): CampusProgram | null {
+  if (data.workshops.length > 0) return null;
+  const other: CampusProgram = current === "codeup" ? "ai-academy" : "codeup";
+  return data.programs?.includes(other) ? other : null;
+}
+
+export function campusHomeFor(program: CampusProgram, search = "") {
+  return `/${program === "codeup" ? "codeup" : "ai-academy"}/campus/${search}`;
+}
+
+export function campusPasswordFor(program: CampusProgram) {
+  return `/${program === "codeup" ? "codeup" : "ai-academy"}/campus/clave/`;
+}
 
 export const graduationPhotoPublicUrl = (photoUrl?: string | null) =>
   !photoUrl ? "" : photoUrl.startsWith("http") ? photoUrl : `${CMS_URL}${photoUrl}`;

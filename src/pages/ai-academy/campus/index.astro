@@ -8,7 +8,7 @@ import DiplomaReplica from "~/components/ai-academy/DiplomaReplica.astro";
 import { AI_ACADEMY_WHATSAPP } from "~/content/aiAcademy";
 import { SITE_URL } from "~/config/seo.mjs";
 import {
-  campusData, campusFileUrl, diplomaSignatureFor, embedUrl, formatDiplomaDate, formatDuration, linkedinAddUrl, linkedinShareUrl,
+  alternateProgramFor, campusData, campusFileUrl, campusHomeFor, diplomaSignatureFor, embedUrl, formatDiplomaDate, formatDuration, graduationPhotoPublicUrl, linkedinAddUrl, linkedinShareUrl,
   type CampusVideo, type CampusWorkshop,
 } from "~/lib/academy-campus";
 import "~/styles/index.css";
@@ -17,9 +17,12 @@ import "~/styles/ai-academy-campus.css";
 
 const data = await campusData(Astro.cookies);
 if (!data) return Astro.redirect("/ai-academy/acceso/", 302);
-if (data.student.mustChangePassword) return Astro.redirect("/ai-academy/campus/clave/", 302);
+const altProgram = alternateProgramFor(data, "ai-academy");
+if (data.student.mustChangePassword) return Astro.redirect(altProgram === "codeup" ? "/codeup/campus/clave/" : "/ai-academy/campus/clave/", 302);
+if (altProgram) return Astro.redirect(campusHomeFor(altProgram, Astro.url.search), 302);
 
 const { student, workshops } = data;
+const hasCodeupCampus = Boolean(data.programs?.includes("codeup"));
 const graduations = data.graduations ?? [];
 const firstName = student.fullName.split(" ")[0];
 const requested = Astro.url.searchParams.get("taller");
@@ -50,7 +53,7 @@ const resumeIndex = Math.max(0, open.findIndex((video) => !video.progress.comple
 const categories = [...new Set((current?.tools ?? []).map((tool) => tool.category).filter(Boolean))];
 const requestedTab = Astro.url.searchParams.get("tab");
 const defaultTab = requestedTab === "graduacion" ? "graduacion" : current?.diplomas.length ? "diplomas" : open.length ? "videos" : graduations.length ? "graduacion" : "herramientas";
-const myGradPhoto = graduations[0]?.myEntry?.photoUrl ? (graduations[0].myEntry.photoUrl.startsWith("http") ? graduations[0].myEntry.photoUrl : `${import.meta.env.PUBLIC_CMS_URL || "http://127.0.0.1:1338"}${graduations[0].myEntry.photoUrl}`) : "";
+const myGradPhoto = graduationPhotoPublicUrl(graduations[0]?.myEntry?.photoUrl);
 
 const playerData = open.map((video) => ({
   id: video.id,
@@ -81,6 +84,7 @@ const help = `https://wa.me/${AI_ACADEMY_WHATSAPP}?text=${encodeURIComponent("¡
             {myGradPhoto ? <img src={myGradPhoto} alt={student.fullName} style="width:100%;height:100%;object-fit:cover;border-radius:inherit;" /> : student.fullName.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase()}
           </span>
           <span class="campus__who"><strong>{student.fullName}</strong><small>{student.email}</small></span>
+          {hasCodeupCampus && <a class="cx-btn cx-btn--ghost cx-btn--small" href="/codeup/campus/">Campus CodeUp ↗</a>}
           <button type="button" class="cx-btn cx-btn--ghost cx-btn--small" data-jump-grad>Mi Graduación</button>
           <a class="cx-btn cx-btn--ghost cx-btn--small" href="/ai-academy/campus/clave/">Contraseña</a>
           <form method="post" action="/ai-academy/campus/salir/"><button class="cx-btn cx-btn--ghost cx-btn--small" type="submit">Salir</button></form>
@@ -88,11 +92,18 @@ const help = `https://wa.me/${AI_ACADEMY_WHATSAPP}?text=${encodeURIComponent("¡
       </header>
 
       {!current ? (
-        <div class="cx-glass campus__empty">
-          <span aria-hidden="true"><CampusIcon name="orbita" size={30} /></span>
-          <h2>Aún no estás inscrito en un taller</h2>
-          <p>Cuando el equipo te inscriba, aquí aparecerán tus diplomas, herramientas y videos.</p>
-          <a class="cx-btn" href={help} target="_blank" rel="noopener noreferrer">Escribir al equipo ↗</a>
+        <div class="campus__panel" style="gap: 1.5rem">
+          {graduations.length > 0 && (
+            <section class="campus__panel" data-panel="graduacion" id="graduacion" aria-label="Mi Graduación">
+              <CampusGraduationPanel graduations={graduations} studentName={student.fullName} studentEmail={student.email} program="ai-academy" />
+            </section>
+          )}
+          <div class="cx-glass campus__empty">
+            <span aria-hidden="true"><CampusIcon name="orbita" size={30} /></span>
+            <h2>Aún no estás inscrito en un taller de AI Academy</h2>
+            <p>Cuando el equipo te inscriba en un taller, aquí aparecerán tus diplomas, herramientas y videos.</p>
+            <a class="cx-btn" href={help} target="_blank" rel="noopener noreferrer">Escribir al equipo ↗</a>
+          </div>
         </div>
       ) : (
         <>
@@ -298,8 +309,9 @@ const help = `https://wa.me/${AI_ACADEMY_WHATSAPP}?text=${encodeURIComponent("¡
     // Pestañas (recuerdan la última en la URL)
     const tabs = root.querySelector<HTMLElement>("[data-tabs]");
     const show = (name: string, remember = true) => {
+      if (!tabs) return;
       root.querySelectorAll<HTMLElement>("[data-panel]").forEach((panel) => { panel.hidden = panel.dataset.panel !== name; });
-      tabs?.querySelectorAll<HTMLButtonElement>("[data-tab]").forEach((button) => button.setAttribute("aria-selected", String(button.dataset.tab === name)));
+      tabs.querySelectorAll<HTMLButtonElement>("[data-tab]").forEach((button) => button.setAttribute("aria-selected", String(button.dataset.tab === name)));
       if (remember) history.replaceState(history.state, "", `${location.pathname}${location.search}#${name}`);
     };
     tabs?.addEventListener("click", (event) => {
@@ -307,7 +319,7 @@ const help = `https://wa.me/${AI_ACADEMY_WHATSAPP}?text=${encodeURIComponent("¡
       if (button?.dataset.tab) show(button.dataset.tab);
     });
     const initial = location.hash.slice(1);
-    show(["diplomas", "herramientas", "videos", "graduacion"].includes(initial) ? initial : tabs?.dataset.default || "diplomas", false);
+    if (tabs) show(["diplomas", "herramientas", "videos", "graduacion"].includes(initial) ? initial : tabs.dataset.default || "diplomas", false);
     root.querySelector<HTMLButtonElement>("[data-jump-grad]")?.addEventListener("click", () => {
       show("graduacion");
       root.querySelector<HTMLElement>('[data-panel="graduacion"]')?.scrollIntoView({ behavior: "smooth", block: "start" });

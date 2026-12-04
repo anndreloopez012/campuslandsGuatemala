@@ -3,13 +3,14 @@ export const prerender = false;
 
 import LayoutNavbar from "~/layouts/LayoutNavbar.astro";
 import { AI_ACADEMY_WHATSAPP } from "~/content/aiAcademy";
-import { campusData, changeStudentPassword } from "~/lib/academy-campus";
+import { alternateProgramFor, campusData, campusHomeFor, changeStudentPassword } from "~/lib/academy-campus";
 import "~/styles/index.css";
 import "~/styles/ai-academy-tema.css";
 import "~/styles/ai-academy-campus.css";
 
 const data = await campusData(Astro.cookies);
 if (!data) return Astro.redirect("/ai-academy/acceso/", 302);
+const targetProgram = alternateProgramFor(data, "ai-academy") ?? "ai-academy";
 
 let error = "";
 if (Astro.request.method === "POST") {
@@ -21,7 +22,7 @@ if (Astro.request.method === "POST") {
   else {
     const result = await changeStudentPassword(Astro.cookies, current, next);
     if ("error" in result && result.error) error = result.error;
-    else return Astro.redirect("/ai-academy/campus/?bienvenida=1", 303);
+    else return Astro.redirect(campusHomeFor(targetProgram, "?bienvenida=1"), 303);
   }
 }
 

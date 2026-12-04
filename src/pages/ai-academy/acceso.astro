@@ -6,7 +6,7 @@ import LayoutNavbar from "~/layouts/LayoutNavbar.astro";
 import CampusIcon from "~/components/ai-academy/CampusIcon.astro";
 import orbitAI from "~/assets/img/ai-academy/orbit-ai-academy.png";
 import { AI_ACADEMY_WHATSAPP } from "~/content/aiAcademy";
-import { campusData, loginStudent, setCampusSession } from "~/lib/academy-campus";
+import { alternateProgramFor, campusData, campusHomeFor, campusPasswordFor, loginStudent, setCampusSession } from "~/lib/academy-campus";
 import "~/styles/index.css";
 import "~/styles/ai-academy-tema.css";
 import "~/styles/ai-academy-campus.css";
@@ -28,14 +28,19 @@ if (Astro.request.method === "POST") {
       error = result.error ?? "No pudimos iniciar tu sesión.";
     } else {
       setCampusSession(Astro.cookies, result.token);
+      const targetProgram = alternateProgramFor(result.data, "ai-academy") ?? "ai-academy";
       if (safeNext && !result.data.student.mustChangePassword) {
         return Astro.redirect(safeNext, 303);
       }
-      return Astro.redirect(result.data.student.mustChangePassword ? "/ai-academy/campus/clave/" : "/ai-academy/campus/", 303);
+      return Astro.redirect(result.data.student.mustChangePassword ? campusPasswordFor(targetProgram) : campusHomeFor(targetProgram), 303);
     }
   }
-} else if (await campusData(Astro.cookies)) {
-  return Astro.redirect("/ai-academy/campus/", 302);
+} else {
+  const existing = await campusData(Astro.cookies);
+  if (existing) {
+    const targetProgram = alternateProgramFor(existing, "ai-academy") ?? "ai-academy";
+    return Astro.redirect(campusHomeFor(targetProgram), 302);
+  }
 }
 
 const help = `https://wa.me/${AI_ACADEMY_WHATSAPP}?text=${encodeURIComponent("¡Hola! Soy estudiante de AI Academy y necesito ayuda para ingresar a mi campus.")}`;
